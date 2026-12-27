@@ -187,6 +187,7 @@ function drawWord() {
       : data.key !== L.key ? `<div class="wc-form"><b>${esc(data.word)}</b> → <b>${esc(L.headword)}</b></div>` : ''}
     ${data.lemmas.length > 1 ? `<div class="wc-alt"><span class="muted">“${esc(data.word)}” can be:</span>${data.lemmas.map((l, j) => `<button class="chip ${j === i ? 'on' : ''}" data-act="pick" data-i="${j}">${esc(l.headword)} <small>${esc(l.cls_en)}${lemGloss(l) ? ' · ' + esc(lemGloss(l)) : ''}</small></button>`).join('')}</div>` : ''}
     <ol class="wc-means">${L.meanings.map(m => `<li><div class="wc-gloss">${esc(m.gloss_en || '–')}${m.cls_en && m.cls_en !== L.cls_en ? ` <span class="chip">${esc(m.cls_en)}</span>` : ''}</div>${faLine(m.gloss_fa)}${wItems(m)}</li>`).join('')}</ol>
+    ${dictFa() && !L.meanings.some(m => m.gloss_fa) ? '<p class="note">Lexin has no Persian translation for this word.</p>' : ''}
     ${L.tables.length ? `<details class="wc-forms"><summary>Word forms</summary>${L.tables.map((t, j) => { const m = L.meanings.find(x => x.table === j) || L.meanings[0]; return `<div class="wc-table" data-f="${esc(L.file)}" data-e="${esc(m.id)}">${t}</div>`; }).join('')}</details>` : ''}`;
 }
 

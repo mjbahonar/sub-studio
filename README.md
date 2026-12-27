@@ -64,7 +64,7 @@ Sub Studio is a free, open-source language learning app for listening and pronun
 
 ## Quick start
 
-1. Install [Python 3.8 or newer](https://www.python.org/downloads/) and [ffmpeg](https://ffmpeg.org/download.html). On Windows, `winget install ffmpeg` does the second one.
+1. Install [Python 3.8 or newer](https://www.python.org/downloads/). On Windows you can skip this: `run.bat` offers to install it.
 2. Download the [latest release](https://github.com/mjbahonar/sub-studio/releases/latest) and unzip it, or clone the repository:
 
    ```
@@ -76,22 +76,25 @@ Sub Studio is a free, open-source language learning app for listening and pronun
    python main.py
    ```
 
-Your browser opens by itself. Keep the terminal window open while you work. For a desktop shortcut with the app's icon, double-click `make_shortcut.bat` once (Windows).
+4. The first time, a window lists what is missing (ffmpeg, faster-whisper, yt-dlp, a Whisper model). One button downloads it all, and you can untick what you don't want.
+
+Your browser opens by itself. Keep the terminal window open while you work. On Windows, that first window and **Settings** can also put **Sub Studio** with its icon on the desktop, in the Start menu and in the app's folder. To keep it on the taskbar, find Sub Studio in the Start menu, right-click it and choose **Pin to taskbar**.
 
 I develop and test it on Windows. It should also run on macOS and Linux with `python3 main.py`, but I have not tested that.
 
 ## Optional tools
 
-Everything else works without these. The app tells you when one is missing.
+Everything else works without these. **Settings → Programs and models** shows which ones you have, downloads or updates them, and lets you choose the place of a copy you already have.
 
 | Tool | Needed for | How to get it |
 |---|---|---|
-| [ffmpeg](https://ffmpeg.org/) | Cutting audio, decks and drills from your files | On `PATH`, or `ffmpeg.exe` next to `main.py` |
-| [faster-whisper](https://github.com/SYSTRAN/faster-whisper) | Transcribing, offline translation | **Install** button in the Transcribe tab |
-| [yt-dlp](https://github.com/yt-dlp/yt-dlp) | Downloading from a link | **Install** button in the Transcribe tab |
+| [ffmpeg](https://ffmpeg.org/) | Cutting audio, decks and drills from your files | Settings (Windows); on Mac and Linux with `brew` or `apt` |
+| [faster-whisper](https://github.com/SYSTRAN/faster-whisper) | Transcribing, offline translation | Settings, or the Transcribe tab |
+| [yt-dlp](https://github.com/yt-dlp/yt-dlp) | Downloading from a link | Settings, or the Transcribe tab |
+| [Vazirmatn](https://github.com/rastikerdar/vazirmatn) | Nicer Persian text on the cards | Settings |
 | Lexin dictionary files | Norwegian dictionary | From my [Anki Card Generator](https://github.com/mjbahonar/Anki-Card-Generator); choose the folder in Settings |
 
-Models download once and then work offline: Whisper *small* is about 480 MB, the NLLB translation model about 620 MB. The Transcribe tab has a Download button for each Whisper model, and *Models folder* lets Sub Studio share its models with [Sentence Lab](https://github.com/mjbahonar/sentence-lab). An NVIDIA card makes Whisper faster but is not required.
+Models download once and then work offline: Whisper *small* is about 480 MB, the NLLB translation model about 620 MB. The Transcribe tab has a Download button for each Whisper model (*nb-whisper-medium*, 3 GB, is made for Norwegian) and a default model for each language, and *Models folder* lets Sub Studio share its models with [Sentence Lab](https://github.com/mjbahonar/sentence-lab). An NVIDIA card makes Whisper faster but is not required.
 
 ## File formats
 

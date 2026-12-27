@@ -537,7 +537,7 @@ def _rank(lems, form):
     own = next((l for l in lems if l["key"] == form), None)
 
     def finite_verb(l):
-        return l["cls_en"] == "verb" and (l["_fl"].get(form) or "").split()[:1] in (["presens"], ["preteritum"])
+        return l["cls_en"] == "verb" and l["_fl"].get(form) in ("presens", "preteritum")    # not "presens perfektum"
 
     def score(l):
         if own is not None and l is not own and own["cls_en"].startswith("noun") and finite_verb(l):

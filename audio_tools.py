@@ -6,6 +6,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import settings
+
 CODEC_ARGS = {
     ".mp3": ["-c:a", "libmp3lame", "-q:a", "2"],
     ".m4a": ["-c:a", "aac", "-b:a", "192k"],
@@ -16,6 +18,9 @@ CODEC_ARGS = {
 
 
 def find_ffmpeg():
+    own = settings.get("ffmpeg_path")            # chosen in Settings
+    if own and Path(own).is_file():
+        return own
     exe = "ffmpeg.exe" if sys.platform.startswith("win") else "ffmpeg"
     local = Path(__file__).parent / exe
     if local.exists():
@@ -42,7 +47,7 @@ def to_mp3(src: str, dst: Path) -> None:
 def _ffmpeg(args: list) -> None:
     ff = find_ffmpeg()
     if not ff:
-        raise RuntimeError("ffmpeg not found. Install it and make sure it is in PATH.")
+        raise RuntimeError("ffmpeg not found. Download it in Settings (the gear), under Programs and models.")
     cmd = [ff, "-hide_banner", "-loglevel", "error", "-y", *args]
     kw = {"creationflags": 0x08000000} if sys.platform.startswith("win") else {}
     r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", **kw)

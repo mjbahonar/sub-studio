@@ -145,6 +145,10 @@ label code { font: 11.5px ui-monospace, Menlo, Consolas, monospace; background: 
 .adv select { margin-top: 8px; font-size: 12px; }
 .envrow { display: flex; gap: 6px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
 .envrow[hidden] { display: none; }
+.defrow { display: grid; grid-template-columns: minmax(80px, 2fr) 5fr; gap: 10px; align-items: center; margin-top: 6px; }
+.defrow label { margin: 0; }
+#trDefaults { margin-bottom: 10px; }
+.defrow select { min-width: 0; width: 100%; }
 .pillstate { font-size: 11.5px; font-weight: 600; padding: 2px 9px; border-radius: 999px; background: var(--bg); color: var(--muted); white-space: nowrap; }
 .pillstate.ok { background: color-mix(in srgb, #22a06b 16%, transparent); color: #15784a; } html[data-theme="dark"] .pillstate.ok { color: var(--ok, #4cc38a); }
 .pillstate.bad { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); }
@@ -452,3 +456,30 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; text-align: cent
 .side :not(.checks) > .check + .check { margin-top: 8px; }
 #aSource + * { margin-top: 12px; }
 #trlBox .grid2 + .doneacts { margin-top: 10px; }
+
+/* setup: programs and models, first start (setup.js) */
+.su { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 10px; align-items: start; padding: 10px 0; border-top: 1px solid var(--line); }
+.su:first-child { border-top: 0; }
+.su small, .su-pick small { color: var(--muted); }
+.su-d { font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; margin-top: 2px; }
+.su-t select { margin-top: 6px; }
+.su-loc { grid-column: 2 / -1; font-size: 12.5px; }
+.su-loc summary { cursor: pointer; color: var(--muted); }
+.su-icons + .note { margin-top: 8px; }
+.su-loc .field { margin-top: 6px; } .su-loc .note { margin-top: 4px; }
+.su-pick { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; margin: 0; padding: 8px 0; color: var(--text); font-size: 14px; cursor: pointer; }
+.su-pick input { width: auto; accent-color: var(--accent); }
+.su-s { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.su-lead { margin: 0 0 10px; line-height: 1.55; }
+.su-foot { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; align-items: center; margin-top: 14px; }
+.su-foot .link { margin-inline-end: auto; }
+.su-run { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 10px 0; }
+.su-run[hidden], .su-shortcuts[hidden], #suGo[hidden], #suAll[hidden], .su .btn[hidden] { display: none; }
+.su-now { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-weight: 600; }
+.su-now .spin { display: inline-block; width: 12px; height: 12px; border-width: 2px; margin: 0 4px 0 0; vertical-align: -1px; }
+.su-bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; margin: 8px 0 4px; }
+.su-bar i { display: block; height: 100%; background: var(--accent); transition: width .3s; }
+.su-log { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.su-err { color: var(--danger); font-size: 13px; white-space: pre-line; }
+.su-err:empty, .su-log:empty { display: none; }
+@media (max-width: 700px) { html[data-ui="classic"] .top { flex-wrap: wrap; } html[data-ui="classic"] .tabs { order: 9; flex: 1 1 100%; min-width: 0; margin: 0; overflow-x: auto; } }

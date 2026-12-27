@@ -190,7 +190,7 @@ def repeats(text):
 
 
 def serve(a, WhisperModel):
-    """Stay with the model loaded. One JSON per line on stdin: {pcm, media, start, end, digits}; answers {text, language}.
+    """Stay with the model loaded. One JSON per line on stdin: {pcm, media, start, end, digits, lang}; answers {text, language}.
     pcm = base64 of 16 kHz mono int16; empty = listen to `media` from start to end (seconds) instead. The expected sentence is never given to Whisper: it would then "hear" it."""
     import base64
     import numpy as np
@@ -212,6 +212,8 @@ def serve(a, WhisperModel):
         try:
             q = json.loads(line)
             media = q.get("media") or ""
+            if media and q.get("lang") in model.supported_languages:
+                languages[media] = q["lang"]
             if q.get("pcm"):
                 audio = np.frombuffer(base64.b64decode(q["pcm"]), np.int16).astype(np.float32) / 32768.0
             else:

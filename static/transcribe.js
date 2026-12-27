@@ -26,12 +26,40 @@ const trTxtToggle = () => $('#trTxtBox').classList.toggle('hidden', !$('#trSaveT
 $('#trSaveTxt').addEventListener('change', trTxtToggle); trTxtToggle();
 trUpdateSource();
 
+// ---- the default Whisper model of each language: {language code: model}, '' = every other language
+const trLangCode = () => { const l = $('#trLang').value.trim().toLowerCase(); return { nb: 'no', nn: 'no', norsk: 'no', norwegian: 'no' }[l] || l; };
+function trDefaults() {
+  try { const d = JSON.parse(trStore.get('trDefaults', '')); if (d && typeof d === 'object') return d; } catch (e) {}
+  return { '': trStore.get('trModel', '') };      // before: one model for everything
+}
+// the model for a language; '' = not known yet, the server chooses
+function trDefault(lang) {
+  const d = trDefaults(), auto = tr.status?.auto || {}, known = m => m && (!tr.status || tr.status.models.some(x => x.name === m)) ? m : '';
+  return known(d[lang]) || (lang && auto[lang]) || known(d['']) || auto[''] || '';
+}
+function trDrawDefaults() {
+  const st = tr.status; if (!st) return;
+  const saved = trDefaults(), box = $('#trDefaults'), name = l => l === '' ? 'Other languages' : [...$$('#trLangs option')].find(o => o.value === l)?.textContent || l;
+  box.innerHTML = '';
+  for (const l of new Set(['', 'no', ...trRecent().map(x => x.lang), ...Object.keys(saved), trLangCode()].filter(x => x !== undefined && x !== null))) {
+    const row = document.createElement('div'), s = document.createElement('select'), b = document.createElement('label'); row.className = 'defrow';
+    b.textContent = name(l); b.htmlFor = s.id = 'trDef_' + (l || 'other');
+    const auto = l && st.auto[l] || (l ? '' : st.auto['']);
+    s.add(new Option(auto ? 'Automatic: ' + auto : 'As other languages', ''));
+    st.models.forEach(m => s.add(new Option((st.cached.includes(m.name) ? '✓ ' : '') + m.name, m.name)));
+    s.value = saved[l] || ''; if (s.selectedIndex < 0) s.value = '';
+    s.onchange = () => { trStore.set('trDefaults', JSON.stringify({ ...trDefaults(), [l]: s.value })); $('#trModel').value = trDefault(trLangCode()); trModelRow(); toast('Saved.', 'ok'); };
+    row.append(b, s); box.append(row);
+  }
+}
+$('#trLang').addEventListener('change', () => { if (!tr.status) return; $('#trModel').value = trDefault(trLangCode()); trModelRow(); trDrawDefaults(); });
+
 // ---- environment: models, Pythons, tools
 async function trLoadStatus(fresh) {
   if (fresh) $('#trWhisperState').textContent = 'Checking…';
   try { tr.status = await api('/api/tr/status', { fresh: !!fresh }); } catch (e) { return toast(e.message); }
   const st = tr.status;
-  const ms = $('#trModel'), wantModel = trStore.get('trModel', 'small');
+  const ms = $('#trModel'), wantModel = ms.value || trDefault(trLangCode());
   ms.innerHTML = '';
   st.models.forEach(m => {
     const o = document.createElement('option');
@@ -41,7 +69,7 @@ async function trLoadStatus(fresh) {
   ms.value = st.models.some(m => m.name === wantModel) ? wantModel : 'small';
   if (document.activeElement !== $('#trModels')) $('#trModels').value = st.models_folder_set ? st.models_folder : '';
   $('#trModels').placeholder = st.models_folder || 'Hugging Face cache';
-  trModelRow();
+  trModelRow(); trDrawDefaults();
   const ps = $('#trPython'), wantPy = trStore.get('trPython', '');
   ps.innerHTML = '';
   st.pythons.forEach(p => {
@@ -72,7 +100,7 @@ function trUpdateEnv() {
   row(!!py.whisper, 'faster-whisper', py.whisper ? `${py.whisper} · Python ${py.version} · free, runs offline` : `Not installed for Python ${py.version || '?'}. Free and open source (MIT).`,
     py.whisper ? null : mk('Install', () => trInstall('whisper')));
   row(st.ytdlp, 'yt-dlp', st.ytdlp ? `${st.ytdlp_version} (${st.ytdlp_kind}) · downloads from links` : 'Needed only for links', st.ytdlp ? mk('Update', () => trInstall('ytdlp')) : mk('Install', () => trInstall('ytdlp')));
-  row(st.ffmpeg, 'ffmpeg', st.ffmpeg ? 'Cutting clips, merging video, converting subtitles' : 'Install ffmpeg and add it to PATH');
+  row(st.ffmpeg, 'ffmpeg', st.ffmpeg ? 'Cutting clips, merging video, converting subtitles' : 'Needed for clips and most formats', st.ffmpeg ? null : mk('Settings', () => $('#openSettings').click()));
 }
 $('#trPython').addEventListener('change', trUpdateEnv);
 $('#trRefresh').onclick = () => trLoadStatus(true);
@@ -90,7 +118,7 @@ $('#trModels').addEventListener('change', async () => {
 });
 
 // one job at a time: a second one would hide the progress of the first
-function trBusy() { if ($('#trStart').disabled) toast('Wait until the current job is finished.', 'warn'); return $('#trStart').disabled; }
+function trBusy() { const busy = $('#trStart').disabled || suBusy(); if (busy) toast('Wait until the current job is finished.', 'warn'); return busy; }
 async function trInstall(what) {
   if (trBusy()) return;
   const name = what === 'whisper' ? 'faster-whisper' : 'yt-dlp';

@@ -48,7 +48,8 @@ Without opening a browser (for previews/tests):
 | `nt_export.py` | Export for Sentence Lab (`sentence-lab` repo, formerly Norsk Trainer): `<name>.lab.zip` = `sentences.csv` (`Sentence, Translation, Tags, Level, Audio`, UTF-8 BOM) + `audio/NNN.mp3`, or `<name>.lab.csv` without audio. Second subtitle → `Translation`. Duplicate texts are dropped. Sentence Lab's `importer.read_package` reads it — keep the column names in step. |
 | `dictionary.py` | Read-only Lexin look-ups (ported from sentence-lab — keep in step). SQLite files of Anki Card Generator (`../Meaning-Ankidroid/Cache`, or `settings.json` `dict_folder`), opened `?mode=ro` + `query_only` per request; never written. `lookup(word)` → lemmas (gloss_en/fa, items, inflection tables, sound), compound split, name guess. Raises its own `dictionary.ApiError(code, msg)`. |
 | `storage.py` | `replace()` (retries: on Windows a file being read cannot be replaced) and `read_json` / `write_json` for the app's own JSON files. An unreadable file raises, it never counts as empty; a damaged one is kept as `.damaged`. Use these, not `os.replace`. |
-| `settings.py` | Server-side settings in `settings.json` (git-ignored runtime data). `dict_folder` and `look` (design + colours). |
+| `settings.py` | Server-side settings in `settings.json` (git-ignored runtime data). `dict_folder`, `look` (design + colours), `setup_seen`, and places chosen by the user: `ffmpeg_path`, `python_path`, `ytdlp_path`, `models_folder`, `nllb_path`, `font_folder` (empty = found automatically). |
+| `installer.py` | Setup: status of everything outside the app (`status()`), one background job that downloads a list of items (`install()`, order in `ORDER`), `set_path()` checks a place before it is saved, shortcut icons (`_places()`; only `.lnk` files that start `run.bat` are removed). ffmpeg: Windows zip of GyanD/codexffmpeg on GitHub, checked against the digest GitHub gives, into the app folder; Vazirmatn: pinned version + SHA-256, into `fonts/`. **Anything new that can be downloaded or lies outside the app belongs here**, so it appears in Settings and on the first start. |
 | `translate_worker.py` | Standalone like `whisper_worker.py`. NLLB-200 600M (CTranslate2 int8, `JustFrederik/nllb-200-distilled-600M-ct2-int8`, CC-BY-NC) via `ctranslate2` + `tokenizers` + `huggingface_hub` (all come with faster-whisper). Translates an SRT cue by cue, keeps timings. |
 | `exporter.py` | Background clip-export job. Owns the shared `JOBS` dict used by every job type. |
 | `anki.py` | Anki note type/card design, `.apkg` writer, HTML deck writer, folder scanner, saved-deck list, Anki job. |
@@ -67,13 +68,15 @@ Without opening a browser (for previews/tests):
 | `static/shadow.js` | Shadowing in One by one (loaded after `focus.js`): Speed, Repeat + Pause, Hide text, Record / My voice / Compare, Hands-free (`sh.auto`: original → recording that ends on silence → your voice, N times, then the next visible cue); keys L S V M C A H K via `shKey()`. `app.js` fires `clipend` (detail = cue id) only when a clip played to its end, and takes the speed from `fvRate()` on every `playNow()` (1 outside this view). `shHush()` ends what sounds or waits now, `shStop()` also the comparison / Hands-free, `shRecStop()` the recording: call the last two before the current subtitle or files change. The microphone is an AudioWorklet that sends raw samples (`sh.mic`); recording starts only when samples arrive, and it stays open `MIC_KEEP` ms, because opening it lost the first half second. `shMicOff()` when the view closes. `shQuiet()` = the silence that ends a recording by itself (Hands-free, and Record with Auto-stop `#shEnds`): 1 s, longer when the original has a longer pause. `shTake()` trims the recording, raises its volume and stores a WAV `{url, blob, peaks, ms, lead, said, check}` in memory, key = audio path + start time; null = nothing was heard. `shDraw()` draws both lanes (original from `/api/peaks`). Check my words: `shCheckTake()` → `/api/speech/check`, `shDiff()` → `[{t: good\|close\|wrong\|extra, w, h}]` (word of the subtitle, word heard); `shUnclear()` runs the original too, words misheard there are grey. |
 | `static/ui.js` | Loaded last. Start screen of Cut Audio (`renderStart()`, while `state.cues` is empty; `body.nocues` / `nofiles` hide the toolbar / session bar), path fields scrolled to the file name (`pathTail`), page title, shortcuts dialog (`#keysBox`, key `?` — add new shortcuts there and in README). `sessRender()` and `emptyList()` call `uiSync()`. |
 | `docs/` | `social-preview.png` (the picture for shared links, 2:1, no text in any particular language being learned; set by hand in the GitHub settings) and README screenshots, made with self-written sample text and a computer voice. Never use copyrighted media or personal paths in them. |
+| `static/setup.js` | Settings → Programs and models, Icon, and the first-start window (`#setupBox`, shown once while something in `NEEDED` is missing). `suBusy()` is part of `trBusy()`: one download at a time. |
 | `static/theme.js` | Loaded in `<head>` (no flash). Sets `<html data-ui="modern\|classic" data-theme="light\|dark">` from `window.LOOK` (server copy, `settings.json` `look`, saved with `/api/look`), else `ss:ui` (default modern) and `ss:colors` (auto/light/dark; auto follows the system). `localStorage` is per port and the port changes when 8765 is busy, so anything that must survive a restart belongs on the server. Fires `themechange` on `document` (used by the Anki preview and the waveform). Also folds the side-panel sections in the modern design (`ss:folds`, key = `tab/heading text`). |
 | `static/store.js` | First script in `<head>`. `ssGet(name, default)` / `ssPut(name, text)` = `localStorage` `ss:<name>` **plus** the server's copy (`settings.json` `remember`, `/api/remember`, handed back as `window.STORE`), because `localStorage` is per port. Always use them, never `localStorage` directly. A fresh start takes the server's values, a reload keeps this tab's. `SS_LOCAL` = names that stay in the browser. |
 | `static/style.css` | Base styles = the **Classic** design. CSS variables; dark values under `html[data-theme="dark"]` (never `prefers-color-scheme`). |
 | `static/modern.css` | The **Modern** design: overrides on top of `style.css`, same DOM. `theme.js` sets its `media` to `not all` in Classic, so its rules need no prefix. Its variables also include `--panel`, `--ok`, `--pop`. |
 | `GUIDE.fa.md` | Simple user guide in Persian — update it when user-facing features change. |
 | `static/favicon.svg`, `static/icon.ico`, `static/logo.png` | The logo: sound bars over a subtitle line cut in two (green `#2f6b56`, cream `#f4f7f5`, amber `#f0c27b`). The SVG is also the header logo; the `.ico` (16–256 px) is used by `make_shortcut.bat` and `/favicon.ico`. Change all three together. |
-| `make_shortcut.bat` | Creates a desktop shortcut to `run.bat` with the icon (optional argument: another folder). |
+| `make_shortcut.bat` | Creates `Sub Studio.lnk` with the icon on the desktop, in the Start menu and in the app folder (git-ignored); with an argument only in that folder. The target is `cmd.exe /d /c .\run.bat`, because Windows does not pin a shortcut to a `.bat` to the taskbar. Made with `Shell.Application`; `WScript.Shell` fails in folders with non-Latin names. |
+| `run.bat` | Starts `main.py` with `python` or `py -3`; without Python it offers `winget install`. |
 | `decks.json` | **Runtime data, git-ignored.** Saved decks (name, id, settings). Created on first deck build. `known_words.json` and `settings.json` likewise. |
 
 ## API (all `POST`, JSON body, header `X-Token: <token>`)
@@ -90,11 +93,11 @@ Without opening a browser (for previews/tests):
 | `/api/anki/scan` | `{folder}` → `{items:[{name, sentence, text_file}]}`; remembers the folder for `/clip`. |
 | `/api/anki/decks` | `{forget?: id}` → `{decks}` saved deck list. |
 | `/api/anki/export` | Start Anki job → `{job}` (see parameters below). |
-| `/api/tr/status` | `{fresh?}` → Pythons (with faster-whisper version), yt-dlp version, ffmpeg, models, cached models. |
+| `/api/tr/status` | `{fresh?}` → Pythons (with faster-whisper version), yt-dlp version, ffmpeg, models, cached models, `auto` = the automatic model per language (`""` = others). |
 | `/api/tr/start` | `{source: link\|file, url, out_dir, file, video, site_subs, transcribe, python, model, language, device: cpu\|cuda\|auto, vad, mode: sentences\|segments\|reference, reference (SRT path), max_dur, prompt, srt_dir, save_txt, txt_options (text_tools options)}` → `{job}`. `python` must be one of the detected interpreters. |
 | `/api/tr/translate` | `{srt_path, src, tgt (short codes in transcribe.NLLB), python, device}` → `{job}`; writes `<stem>.<tgt>.srt`. |
 | `/api/vocab/known` | `{lang, add?, remove?}` → `{words, langs}`. |
-| `/api/speech/warm` | `{python, model, device}` → `{model, models}`; loads the model in the background. |
+| `/api/speech/warm` | `{python, model, device, lang}` → `{model, models}`; loads the model in the background. |
 | `/api/speech/check` | the same + `{pcm (base64, 16 kHz mono int16; empty = the loaded audio from start to end), start, end, digits}` → `{text, language}`. The language is the one of the loaded audio. |
 | `/api/peaks` | `{start, end, buckets}` (ms, loaded audio) → `{peaks: [0..1]}`. |
 | `/api/save_srt` | `{srt_path, cues:[{start,end,text,text2}], srt2_path?, save_text2?}` → `{path, count, path2?}`; writes `<name>.edited.srt`, and with `save_text2` the second lines with the first subtitle's times to `<second>.edited.srt` (or `<name>.second.srt` without a second file). |
@@ -111,6 +114,10 @@ Without opening a browser (for previews/tests):
 | `/api/tr/cancel` | `{job}` kills the running subprocess. |
 | `/api/tr/model` | `{model, python}` → `{job}`: downloads a Whisper model into the models folder (without one: the Hugging Face cache). |
 | `/api/tr/models_folder` | `{folder}` (empty = automatic) → `{folder}`; kept in `settings.json` `models_folder`. |
+| `/api/setup/status` | `{fresh?}` → `{items:[{id, name, ok, detail, size, path, kind, hint, can, needed}], models, cached, job, first, shortcuts, windows}`. |
+| `/api/setup/install` | `{items:[ids], model, python?}` → `{job}`; extra job fields `items`, `index`, `step`, `part` (0–1), `ok`. |
+| `/api/setup/path` | `{id, path}` (empty = automatic) → status; 400 when it is not there. |
+| `/api/setup/shortcut` | `{where: desktop\|menu\|folder, on}` → the shortcuts. `/api/setup/seen`: do not open the first-start window again. |
 | `/api/tr/install` | `{what: whisper\|ytdlp, python}` → `{job}` running `pip install --upgrade`. |
 
 Transcribe job fields (via `/api/job`): `stage`, `done/total` (0–1000), `lines` (last 60 live cues),
@@ -118,10 +125,11 @@ Transcribe job fields (via `/api/job`): `stage`, `done/total` (0–1000), `lines
 The SRT is written next to the media (unique name, never overwrites). A CUDA failure retries on CPU.
 The worker decodes audio with ffmpeg (path passed as `ffmpeg`) into a 16 kHz float array; without
 ffmpeg it falls back to faster-whisper's PyAV decoder with `patch_pyav()` (faster-whisper ≤ 1.2.1
-passes `metadata_errors=` that PyAV ≥ 15 rejects). Whisper models: `transcribe.model_path(name)` gives
+passes `metadata_errors=` that PyAV ≥ 15 rejects). Default model per language: `trDefault(lang)` in `transcribe.js` (saved in `trDefaults`), else `transcribe.default_model(lang)`; `MADE_FOR` = models for one language only.
+Whisper models: `transcribe.model_path(name)` gives
 `<models_folder>/<name>` when it holds a `model.bin` (setting, else `models/` of a Sentence Lab folder next to this app, so both
 share one copy), otherwise the name, which Hugging Face caches in `~/.cache/huggingface/hub` (`HF_HOME` / `HF_HUB_CACHE` respected).
-The NLLB model is always in that cache.
+The NLLB model is in that cache, or in the folder chosen in Settings (`nllb_path`).
 
 `GET /api/job?id=…` (token header) → `{done, total, errors[], files[], finished, output, html}`.
 `GET /dict_sound?t=TOKEN&f=&e=&n=` returns a dictionary recording (MP3 bytes from `assets`). `GET /audio?t=TOKEN` streams the loaded audio; `GET /clip?t=TOKEN&f=<file name>` streams a file from the

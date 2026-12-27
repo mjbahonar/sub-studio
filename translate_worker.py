@@ -51,12 +51,15 @@ def main():
     except ImportError as e:
         emit(error="Missing package (%s). Install faster-whisper for this Python first." % e)
         return 2
+    if a.get("get"):                                   # only download the model
+        emit(done=snapshot_download(a["get"]))
+        return 0
     cues = read_srt(a["srt"])
     if not cues:
         emit(error="No subtitles found in the file.")
         return 2
     emit(stage="model", msg="Loading the translation model (first use downloads ~620 MB)...")
-    path = snapshot_download(a.get("repo") or REPO)
+    path = a["repo"] if os.path.isdir(a.get("repo") or "") else snapshot_download(a.get("repo") or REPO)
     tok = tokenizers.Tokenizer.from_file(os.path.join(path, "tokenizer.json"))
     device = a.get("device") or "cpu"
     try:

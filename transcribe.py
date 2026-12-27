@@ -15,7 +15,7 @@ import sys
 import threading
 import time
 import uuid
-from importlib.util import find_spec
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import audio_tools
@@ -36,9 +36,12 @@ MODELS = [            # (name, size, note)
     ("medium", "1.5 GB", "accurate, slow on CPU"),
     ("large-v3-turbo", "1.6 GB", "near large-v3 quality, much faster"),
     ("large-v3", "3 GB", "best quality, slowest"),
+    ("nb-whisper-medium", "3 GB", "only for Norwegian, from the National Library of Norway"),
 ]
 MODEL_REPOS = {"large-v3-turbo": "mobiuslabsgmbh--faster-whisper-large-v3-turbo"}
+MADE_FOR = {"nb-whisper-medium": "no"}      # models that are good at one language only
 _PY_CACHE = {}
+_STATUS_LOCK = threading.Lock()
 
 
 # ---------------------------------------------------------------- environment
@@ -49,7 +52,8 @@ def _run(cmd, timeout=30):
 
 
 def find_pythons() -> list:
-    found = [sys.executable]
+    own = settings.get("python_path")            # chosen in Settings
+    found = ([own] if own else []) + [sys.executable]
     if sys.platform.startswith("win") and shutil.which("py"):
         try:
             _, out = _run(["py", "-0p"], 10)
@@ -95,23 +99,28 @@ def probe_python(py: str, fresh=False) -> dict:
 _YTDLP = {}
 
 
+def ytdlp_version(cmd) -> str:
+    """"" = not there or not working. Asks a new process: this one does not see packages installed since it started."""
+    try:
+        code, out = _run(cmd + ["--version"], 30)
+        v = out.strip().splitlines()[-1].strip() if code == 0 and out.strip() else ""
+        return v if re.match(r"\d{4}\.\d", v) else ""
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
 def _ytdlp_choice(fresh=False):
     """Newest of: the yt_dlp module in this Python, a yt-dlp executable on PATH. -> (cmd, version)"""
     if _YTDLP and not fresh:
         return _YTDLP["cmd"], _YTDLP["version"]
-    options = []
-    if find_spec("yt_dlp"):
-        options.append([sys.executable, "-m", "yt_dlp"])
-    exe = shutil.which("yt-dlp")
-    if exe:
-        options.append([exe])
+    own, exe = settings.get("ytdlp_path"), shutil.which("yt-dlp")
+    options = [[own]] if own and os.path.isfile(own) else [[sys.executable, "-m", "yt_dlp"]] + ([[exe]] if exe else [])
     best, best_v = None, ""
-    for cmd in options:
-        try:
-            code, out = _run(cmd + ["--version"], 30)
-            v = out.strip().splitlines()[-1].strip() if code == 0 and out.strip() else ""
-        except (OSError, subprocess.SubprocessError):
-            v = ""
+    with ThreadPoolExecutor(2) as pool:
+        versions = list(pool.map(ytdlp_version, options))
+    for cmd, v in zip(options, versions):
+        if not v:
+            continue
         key = tuple(int(x) for x in re.findall(r"\d+", v))
         if best is None or key > tuple(int(x) for x in re.findall(r"\d+", best_v)):
             best, best_v = cmd, v
@@ -143,11 +152,23 @@ def set_models_folder(folder: str) -> None:
     settings.put("models_folder", folder)
 
 
+def hub_name(name: str) -> str:
+    """What faster-whisper downloads for this model."""
+    return "NbAiLab/" + name if name.startswith("nb-") else name
+
+
 def model_path(name: str) -> str:
     """What faster-whisper gets: the model's folder, or its name (Hugging Face cache, downloaded when missing)."""
     base = models_folder()
     p = os.path.join(base, name) if base else ""
-    return p if p and os.path.isfile(os.path.join(p, "model.bin")) else name
+    return p if p and os.path.isfile(os.path.join(p, "model.bin")) else hub_name(name)
+
+
+def default_model(lang: str = "") -> str:
+    """The model for a language when nobody chose one: one made for it, else the best general one on this computer."""
+    have = cached_models()
+    own = [m for m in have if MADE_FOR.get(m) == lang and lang]
+    return (own + [m for m in ("large-v3-turbo", "small", "medium", "large-v3", "base", "tiny") if m in have] + ["small"])[0]
 
 
 def cached_models() -> list:
@@ -155,19 +176,22 @@ def cached_models() -> list:
                or Path(os.environ.get("HF_HOME", Path.home() / ".cache" / "huggingface")) / "hub")
     have = []
     for name, _, _ in MODELS:
-        repo = MODEL_REPOS.get(name, f"Systran--faster-whisper-{name}")
+        repo = MODEL_REPOS.get(name) or ("Systran--faster-whisper-" + name if hub_name(name) == name else hub_name(name).replace("/", "--"))
         snaps = hub / f"models--{repo}" / "snapshots"
-        if model_path(name) != name or snaps.is_dir() and any((s / "model.bin").exists() for s in snaps.iterdir()):
+        if model_path(name) != hub_name(name) or snaps.is_dir() and any((s / "model.bin").exists() for s in snaps.iterdir()):
             have.append(name)
     return have
 
 
 def status(fresh=False) -> dict:
-    pys = [probe_python(p, fresh) for p in find_pythons()]
-    cmd, ver = _ytdlp_choice(fresh)
+    with _STATUS_LOCK, ThreadPoolExecutor(8) as pool:    # each one starts a program: at the same time, but once for all askers
+        yt = pool.submit(_ytdlp_choice, fresh)
+        pys = list(pool.map(lambda p: probe_python(p, fresh), find_pythons()))
+        cmd, ver = yt.result()
     return {"pythons": pys, "ytdlp": cmd is not None, "ytdlp_version": ver,
             "ytdlp_kind": "" if not cmd else ("python module" if len(cmd) > 1 else "yt-dlp.exe"), "ffmpeg": audio_tools.find_ffmpeg() is not None,
             "models": [{"name": n, "size": s, "note": t} for n, s, t in MODELS], "cached": cached_models(),
+            "auto": dict({"": default_model()}, **{lang: default_model(lang) for lang in MADE_FOR.values()}),      # "" = other languages
             "models_folder": models_folder(), "models_folder_set": bool(settings.get("models_folder")),
             "nllb": {"cached": nllb_cached(), "langs": [[k, v[1]] for k, v in NLLB.items()]},
             "default_python": next((p["path"] for p in pys if p["whisper"]), sys.executable)}
@@ -369,31 +393,14 @@ def _whisper(job_id, job, p, media, share):
         job["txt"] = txt
 
 
-def get_model(p: dict) -> str:
-    """Download a Whisper model (user clicks a button): into the models folder, or the Hugging Face cache without one."""
+def _in_background(work) -> str:
+    """Run work(job_id, job) as a job of its own."""
     job_id, job = _new_job("install")
-    name, base = p["model"], models_folder()
 
     def run():
-        result = {}
-
-        def on_line(line):
-            if line.startswith("@@"):
-                result.update(json.loads(line[2:]))
-            else:
-                _log(job, line)
         try:
-            size = next(s for n, s, _ in MODELS if n == name)
-            job["stage"] = f"Downloading {name} ({size})..."
-            args = {"get": name, "to": os.path.join(base, name) if base else ""}
-            env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1", HF_HUB_DISABLE_SYMLINKS_WARNING="1")
-            _stream(job_id, job, [p["python"], "-u", str(WORKER), json.dumps(args)], on_line, env)
-            if job["cancelled"]:
-                raise RuntimeError("Cancelled.")
-            if not result.get("done"):
-                raise RuntimeError(result.get("error") or "The download stopped.")
-            job["stage"] = "Installed"
-            job["done"] = 1000
+            work(job_id, job)
+            job["stage"], job["done"] = "Installed", 1000
         except Exception as e:
             job["errors"].append(str(e))
             job["stage"] = "Cancelled" if job["cancelled"] else "Failed"
@@ -404,35 +411,62 @@ def get_model(p: dict) -> str:
     return job_id
 
 
+_BAR = re.compile(r"(\d+)%\|.*?/\s*[\d.]+[GM]")       # a progress bar of Hugging Face, only of the large files
+
+
+def fetch_model(job_id, job, name, py) -> None:
+    """Download a Whisper model into the models folder (without one: the Hugging Face cache), or "nllb" into that cache."""
+    result, base = {}, models_folder()
+
+    def on_line(line):
+        if line.startswith("@@"):
+            result.update(json.loads(line[2:]))
+            return
+        m = _BAR.search(line)
+        if m:
+            job["part"] = int(m.group(1)) / 100
+        else:
+            _log(job, line)
+
+    if name == "nllb":
+        worker, args = TR_WORKER, {"get": NLLB_REPO}
+    else:
+        size = next(s for n, s, _ in MODELS if n == name)
+        job["stage"] = f"Downloading {name} ({size})..."
+        worker, args = WORKER, {"get": hub_name(name), "to": os.path.join(base, name) if base else ""}
+    env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1", HF_HUB_DISABLE_SYMLINKS_WARNING="1")
+    _stream(job_id, job, [py, "-u", str(worker), json.dumps(args)], on_line, env)
+    if job["cancelled"]:
+        raise RuntimeError("Cancelled.")
+    if not result.get("done"):
+        raise RuntimeError(result.get("error") or "The download stopped.")
+
+
+def get_model(p: dict) -> str:
+    return _in_background(lambda job_id, job: fetch_model(job_id, job, p["model"], p["python"]))
+
+
+def pip_install(job_id, job, what, py) -> None:
+    """pip install faster-whisper into `py`, or yt-dlp into the app's own Python."""
+    pkg = {"whisper": "faster-whisper", "ytdlp": "yt-dlp"}.get(what)
+    if not pkg:
+        raise RuntimeError("Unknown package.")
+    target = py if what == "whisper" else sys.executable
+    job["stage"] = f"Installing {pkg}..."
+    code = _stream(job_id, job, [target, "-m", "pip", "install", "--upgrade", pkg],
+                   lambda l: _log(job, l), dict(os.environ, PYTHONIOENCODING="utf-8"))
+    _PY_CACHE.pop(target, None)
+    _YTDLP.clear()
+    if job["cancelled"]:
+        raise RuntimeError("Cancelled.")
+    if code != 0:
+        why = next((l for l in reversed(job["log"]) if "ERROR" in l), job["log"][-1] if job["log"] else f"exit code {code}")
+        raise RuntimeError("pip failed: " + why)
+
+
 def install(p: dict) -> str:
-    """pip install faster-whisper / yt-dlp into the chosen Python (user clicks a button)."""
-    job_id, job = _new_job("install")
-    what = p.get("what")
-    py = p.get("python") or sys.executable
-    pkgs = {"whisper": ["faster-whisper"], "ytdlp": ["yt-dlp"]}.get(what)
-
-    def run():
-        try:
-            if not pkgs:
-                raise RuntimeError("Unknown package.")
-            target = py if what == "whisper" else sys.executable
-            job["stage"] = f"Installing {' '.join(pkgs)}..."
-            code = _stream(job_id, job, [target, "-m", "pip", "install", "--upgrade", *pkgs],
-                           lambda l: _log(job, l), dict(os.environ, PYTHONIOENCODING="utf-8"))
-            if code != 0:
-                raise RuntimeError("pip failed: " + (job["log"][-1] if job["log"] else f"exit code {code}"))
-            _PY_CACHE.pop(target, None)
-            _YTDLP.clear()
-            job["stage"] = "Installed"
-            job["done"] = 1000
-        except Exception as e:
-            job["errors"].append(str(e))
-            job["stage"] = "Failed"
-        finally:
-            job["finished"] = True
-
-    threading.Thread(target=run, daemon=True).start()
-    return job_id
+    """A button of the Transcribe tab: faster-whisper / yt-dlp."""
+    return _in_background(lambda job_id, job: pip_install(job_id, job, p.get("what"), p.get("python") or sys.executable))
 
 
 # ---------------------------------------------------------------- offline translation (NLLB-200)
@@ -449,11 +483,23 @@ NLLB = {  # short code -> (NLLB code, name)
 }
 
 
+def is_nllb(folder) -> bool:
+    return (Path(folder) / "model.bin").exists() and (Path(folder) / "tokenizer.json").exists()
+
+
+def nllb_path() -> str:
+    """What the translation worker gets: the folder chosen in Settings, else the name (Hugging Face cache)."""
+    own = settings.get("nllb_path")
+    return own if own and is_nllb(own) else NLLB_REPO
+
+
 def nllb_cached() -> bool:
+    if nllb_path() != NLLB_REPO:
+        return True
     hub = Path(os.environ.get("HF_HUB_CACHE") or os.environ.get("HUGGINGFACE_HUB_CACHE")
                or Path(os.environ.get("HF_HOME", Path.home() / ".cache" / "huggingface")) / "hub")
     snaps = hub / ("models--" + NLLB_REPO.replace("/", "--")) / "snapshots"
-    return snaps.is_dir() and any((s / "model.bin").exists() and (s / "tokenizer.json").exists() for s in snaps.iterdir())
+    return snaps.is_dir() and any(is_nllb(s) for s in snaps.iterdir())
 
 
 def translate(p: dict) -> str:
@@ -466,7 +512,7 @@ def translate(p: dict) -> str:
             stem = naming.unique_stem(src.parent, src.stem + "." + p["tgt"], [".srt"], False)
             out = str(src.parent / (stem + ".srt"))
             args = {"srt": str(src), "out": out, "src": NLLB[p["src"]][0], "tgt": NLLB[p["tgt"]][0],
-                    "device": p.get("device") or "cpu", "repo": NLLB_REPO}
+                    "device": p.get("device") or "cpu", "repo": nllb_path()}
             res = {}
 
             def on_line(line):

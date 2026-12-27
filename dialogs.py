@@ -52,8 +52,10 @@ def ask(kind, initial, name):
     elif kind == "session_save":
         p = filedialog.asksaveasfilename(title="Save the session as", defaultextension=".session.json",
             initialfile=name or "study.session.json", filetypes=[("Sub Studio session", "*.session.json")], **kw)
+    elif kind == "program":
+        p = filedialog.askopenfilename(title="Select the program", filetypes=[("Programs", "*.exe" if os.name == "nt" else "*"), ("All files", "*.*")], **kw)
     else:
-        p = filedialog.askdirectory(title="Select output folder", **kw)
+        p = filedialog.askdirectory(title="Select a folder", **kw)
     return p or ""
 
 def poll():

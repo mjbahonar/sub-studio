@@ -308,7 +308,15 @@ document.addEventListener('themechange', shDraw);
 
 // ---- Check my words: Whisper writes down the recording; compared with the subtitle, right words are green, others red.
 // It gets only the sound, never the sentence, or it would "hear" what it expects.
-const shWhisper = () => ({ python: $('#trPython').value || '', device: $('#trDevice').value, model: $('#shModel').value || ssGet('shModel', '') });
+// The language of the loaded audio: known when it was transcribed here, else Whisper says it with its first answer.
+const shLangs = {}, shPicked = {};
+const shLang = () => {
+  const at = p => String(p || '').replace(/\\/g, '/').toLowerCase(), a = at(state.loaded.audioPath), t = at(state.loaded.srtPath);
+  const lang = shLangs[a] || trRecent().find(x => x.lang && (a && at(x.media) === a || t && at(x.srt) === t))?.lang || '';
+  return lang === 'nn' ? 'no' : lang;        // Whisper's name for Nynorsk
+};
+const shKnow = lang => { if (lang && !shLang()) shLangs[String(state.loaded.audioPath || '').replace(/\\/g, '/').toLowerCase()] = lang; };
+const shWhisper = () => ({ python: $('#trPython').value || '', device: $('#trDevice').value, lang: shLang(), model: shPicked[shLang()] || trDefault(shLang()) });
 async function shModels() {             // loads the model in the background and fills the list
   try {
     const d = await api('/api/speech/warm', shWhisper()), s = $('#shModel');
@@ -326,12 +334,16 @@ async function shPcm(blob) {            // 16 kHz 16-bit samples as base64
 // Whisper mishears some words even in the original. Those cannot be judged in your voice: shown grey, not red.
 const shUnclearOf = new Map();
 function shUnclear(c) {
-  const key = shKeyOf(c) + '|' + c.end + '|' + c.text + '|' + $('#shModel').value;
+  const key = shKeyOf(c) + '|' + c.end + '|' + c.text + '|' + shWhisper().model;
   if (!shUnclearOf.has(key)) shUnclearOf.set(key, (async () => {
     if (!state.audioOk) return new Set();
     const want = cleanText(c.text);
     try {
       const d = await api('/api/speech/check', { ...shWhisper(), start: Math.max(0, c.start - num('preMs')), end: c.end + num('postMs'), digits: /\d/.test(want) });
+      if (!shLang() && d.language) {        // now the language is known: is another model the default for it?
+        const used = shWhisper().model; shKnow(d.language);
+        if (shWhisper().model !== used && await shModels()) { shUnclearOf.delete(key); return shUnclear(c); }
+      }
       return new Set(shDiff(d.text, want).filter(x => x.w && x.t !== 'good').map(x => shNorm(x.w)));
     } catch (e) { shUnclearOf.delete(key); return new Set(); }
   })());
@@ -417,7 +429,7 @@ $('#shCheck').addEventListener('change', async () => {
   fvSync();
 });
 $('#shModel').addEventListener('change', () => {
-  ssPut('shModel', $('#shModel').value); shModels();
+  shPicked[shLang()] = $('#shModel').value; shModels();
   const m = shMine(); if (m) { shCheckTake(m, fvCue()); fvSync(); }
 });
 

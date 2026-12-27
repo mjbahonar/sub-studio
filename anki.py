@@ -25,6 +25,7 @@ import align
 import words as wordtimes
 import audio_tools
 import exporter
+import settings
 import srt_parser
 import storage
 import text_tools
@@ -47,6 +48,8 @@ def _font_dirs() -> list:
             Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts", Path(__file__).resolve().parent / "fonts",
             home / ".fonts", home / ".local" / "share" / "fonts", Path("/usr/share/fonts"), Path("/usr/local/share/fonts"),
             home / "Library" / "Fonts", Path("/Library/Fonts")]
+    if settings.get("font_folder"):              # chosen in Settings
+        dirs.insert(0, Path(settings.get("font_folder")))
     return [d for d in dirs if d.is_dir()]
 
 

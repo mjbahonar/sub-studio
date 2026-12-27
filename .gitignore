@@ -11,5 +11,9 @@ ffprobe.exe
 known_words.json
 settings.json
 models/
+fonts/
+ffmpeg-download.zip
 
 *.damaged
+# made by make_shortcut.bat
+*.lnk

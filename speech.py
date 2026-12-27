@@ -23,11 +23,12 @@ def models() -> list:
     return transcribe.cached_models()
 
 
-def choose(model: str) -> str:
+def choose(model: str, lang: str = "") -> str:
     have = models()
     if not have:
         raise RuntimeError("There is no Whisper model on this computer yet. Download one in the Transcribe tab, under Model.")
-    return model if model in have else next((m for m in ("large-v3-turbo", "small", "medium") if m in have), have[-1])
+    best = transcribe.default_model(lang)
+    return model if model in have else best if best in have else have[-1]
 
 
 def python(wanted: str) -> str:
@@ -99,12 +100,12 @@ def warm(key) -> None:
     threading.Thread(target=run, daemon=True).start()
 
 
-def check(key, pcm: str, media: str, start: float, end: float, digits: bool) -> dict:
-    """pcm = base64 of 16 kHz mono 16-bit samples; empty = what Whisper hears in `media` from start to end (s). The language is the one spoken in `media` around `start` (s)."""
+def check(key, pcm: str, media: str, start: float, end: float, digits: bool, lang: str = "") -> dict:
+    """pcm = base64 of 16 kHz mono 16-bit samples; empty = what Whisper hears in `media` from start to end (s). `lang` = the language when it is known, else the one spoken in `media` around `start` (s)."""
     with _LOCK:
         try:
             p = _worker(key)
-            p.stdin.write(json.dumps({"pcm": pcm, "media": media, "start": start, "end": end, "digits": digits}) + "\n")
+            p.stdin.write(json.dumps({"pcm": pcm, "media": media, "start": start, "end": end, "digits": digits, "lang": lang}) + "\n")
             p.stdin.flush()
             answer = _read(p)
         except OSError as e:

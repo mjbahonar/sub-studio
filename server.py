@@ -20,6 +20,7 @@ import dialogs
 import dictionary
 import drill
 import exporter
+import installer
 import naming
 import nt_export
 import settings
@@ -332,7 +333,7 @@ def api_tr_install(b):
 def _speech_key(b):
     try:
         py = speech.python(_check_python(b["python"]) if b.get("python") else "")
-        return py, speech.choose(str(b.get("model") or "")), b.get("device") if b.get("device") in ("cpu", "cuda", "auto") else "cpu"
+        return py, speech.choose(str(b.get("model") or ""), str(b.get("lang") or "")), b.get("device") if b.get("device") in ("cpu", "cuda", "auto") else "cpu"
     except RuntimeError as e:
         raise ApiError(str(e))
 
@@ -348,7 +349,7 @@ def api_speech_check(b):
     if not pcm and (not STATE["audio"] or not 0 < end - start <= 60):
         raise ApiError("The recording is empty.")
     try:
-        return speech.check(_speech_key(b), pcm, STATE["audio"] or "", start, end, bool(b.get("digits")))
+        return speech.check(_speech_key(b), pcm, STATE["audio"] or "", start, end, bool(b.get("digits")), str(b.get("lang") or ""))
     except RuntimeError as e:
         raise ApiError(str(e))
 
@@ -591,6 +592,44 @@ def api_vocab_known(b):
     return vocab.known(str(b.get("lang") or ""), add[:20000], rem[:20000])
 
 
+def api_setup_status(b):
+    return installer.status(bool(b.get("fresh")))
+
+
+def api_setup_install(b):
+    items = [i for i in installer.ORDER if i in (b.get("items") or [])]
+    if not items:
+        raise ApiError("Choose what to download.")
+    model = str(b.get("model") or "small")
+    if model not in {m[0] for m in transcribe.MODELS}:
+        raise ApiError("Unknown model.")
+    try:
+        return {"job": installer.install(items, model, _check_python(b["python"]) if b.get("python") else "")}
+    except ValueError as e:
+        raise ApiError(str(e))
+
+
+def api_setup_path(b):
+    try:
+        installer.set_path(str(b.get("id") or ""), str(b.get("path") or ""))
+    except ValueError as e:
+        raise ApiError(str(e))
+    return installer.status()
+
+
+def api_setup_shortcut(b):
+    try:
+        installer.set_shortcut(str(b.get("where") or ""), bool(b.get("on")))
+    except (ValueError, OSError, subprocess.SubprocessError) as e:
+        raise ApiError(str(e))
+    return installer.shortcuts()
+
+
+def api_setup_seen(b):
+    settings.put("setup_seen", True)
+    return {}
+
+
 def api_dict_status(b):
     return dictionary.status()
 
@@ -611,6 +650,8 @@ ROUTES = {"/api/browse": api_browse, "/api/load": api_load, "/api/preview_name":
           "/api/tr/install": api_tr_install, "/api/tr/model": api_tr_model, "/api/tr/models_folder": api_tr_models_folder, "/api/tr/translate": api_tr_translate, "/api/vocab/known": api_vocab_known,
           "/api/speech/warm": api_speech_warm, "/api/speech/check": api_speech_check,
           "/api/peaks": api_peaks, "/api/save_srt": api_save_srt, "/api/drill": api_drill,
+          "/api/setup/status": api_setup_status, "/api/setup/install": api_setup_install, "/api/setup/path": api_setup_path,
+          "/api/setup/shortcut": api_setup_shortcut, "/api/setup/seen": api_setup_seen,
           "/api/dict/status": api_dict_status, "/api/dict/folder": api_dict_folder, "/api/dict/word": api_dict_word, "/api/nt/export": api_nt_export,
           "/api/retime": api_retime, "/api/save_text": api_save_text,
           "/api/look": api_look, "/api/remember": api_remember,
