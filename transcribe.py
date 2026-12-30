@@ -15,10 +15,12 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from pathlib import Path
 
 import audio_tools
@@ -379,6 +381,15 @@ def glob_escape(s: str) -> str:
     return re.sub(r"([\[\]*?])", r"[\1]", s)
 
 
+def _plain_srt(path, folder) -> str:
+    """A copy of any subtitle file the app can read (VTT, ASS, odd encodings) as simple SRT: the workers read only that."""
+    cues = srt_parser.parse_srt(srt_parser.read_text(path))
+    dst = Path(folder) / "in.srt"
+    dst.write_text("\n".join(f"{i}\n{srt_parser.fmt_ts(c.start)} --> {srt_parser.fmt_ts(c.end)}\n{c.text}\n"
+                             for i, c in enumerate(cues, 1)), encoding="utf-8")
+    return str(dst)
+
+
 def _whisper(job_id, job, p, media, share):
     if not media or not os.path.isfile(media):
         raise RuntimeError("Media file not found.")
@@ -397,6 +408,9 @@ def _whisper(job_id, job, p, media, share):
             "device": p.get("device") or "cpu", "vad": p.get("vad", True), "mode": p.get("mode") or "sentences",
             "max_dur": p.get("max_dur") or 12, "prompt": p.get("prompt") or "", "reference": p.get("reference") or "",
             "ffmpeg": audio_tools.find_ffmpeg() or ""}
+    tmp = tempfile.TemporaryDirectory()          # goes away with this function
+    if args["mode"] == "reference" and args["reference"]:
+        args["reference"] = _plain_srt(args["reference"], tmp.name)
     env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1", HF_HUB_DISABLE_SYMLINKS_WARNING="1")
 
     def attempt(device):
@@ -519,12 +533,11 @@ def pip_install(job_id, job, what, py) -> None:
     if not pkg:
         raise RuntimeError("Unknown package.")
     target = py if what == "whisper" else sys.executable
-    if what != "ytdlp":
-        import speech                            # (it imports this module)
-        speech.release()                         # Windows cannot replace files that the loaded model has open
+    import speech                                # (it imports this module)
     job["stage"] = f"Installing {pkg}..."
-    code = _stream(job_id, job, [target, "-m", "pip", "install", "--upgrade", pkg],
-                   lambda l: _log(job, l), dict(os.environ, PYTHONIOENCODING="utf-8"))
+    with speech.released() if what != "ytdlp" else nullcontext():      # Windows cannot replace files that the loaded model has open
+        code = _stream(job_id, job, [target, "-m", "pip", "install", "--upgrade", pkg],
+                       lambda l: _log(job, l), dict(os.environ, PYTHONIOENCODING="utf-8"))
     _PY_CACHE.pop(target, None)
     _YTDLP.clear()
     if job["cancelled"]:
@@ -581,7 +594,8 @@ def translate(p: dict) -> str:
             src = Path(p["srt"])
             stem = naming.unique_stem(src.parent, src.stem + "." + p["tgt"], [".srt"], False)
             out = str(src.parent / (stem + ".srt"))
-            args = {"srt": str(src), "out": out, "src": NLLB[p["src"]][0], "tgt": NLLB[p["tgt"]][0],
+            tmp = tempfile.TemporaryDirectory()          # goes away with this function
+            args = {"srt": _plain_srt(src, tmp.name), "out": out, "src": NLLB[p["src"]][0], "tgt": NLLB[p["tgt"]][0],
                     "device": p.get("device") or "cpu", "repo": nllb_path()}
             res = {}
 

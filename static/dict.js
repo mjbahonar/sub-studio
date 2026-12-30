@@ -2,7 +2,7 @@
 // Switched on/off in Settings (#dictOn). Word card ported from sentence-lab (js/words.js).
 // Uses helpers from app.js / vocab.js: $, $$, api, toast, esc, cleanText, renderList, vocab, vRender, vLang.
 'use strict';
-const D = { card: null, back: [], known: null, knownLang: null, audio: new Audio() };
+const D = { card: null, back: [], known: null, seq: 0, audio: new Audio() };
 const DWORD = /[\p{L}\p{M}]+(?:['’\-][\p{L}\p{M}]+)*/gu;
 const dictOn = () => $('#dictOn').checked;
 const dictFa = () => $('#dictFa').checked;
@@ -115,26 +115,22 @@ function dictSpeak(text, btn) {
 }
 const ttsBtn = (w) => `<button class="say tts" data-act="tts" data-w="${esc(w)}" title="Play with the computer voice (no recording for this word)" aria-label="Play"></button>`;
 
-async function dictKnown() {
-  const lang = vLang();
-  if (D.known && D.knownLang === lang) return D.known;
-  try { D.known = new Set((await api('/api/vocab/known', { lang })).words); D.knownLang = lang; }
-  catch (e) { D.known = new Set(); }
-  return D.known;
-}
-
 async function openWord(word) {
   word = String(word || '').trim();
   if (!word) return;
+  const seq = ++D.seq;                   // a slow answer must not replace the word clicked after it
   D.audio.pause();
   if (!$('#dictBox').hidden && D.card) D.back.push(D.card); else D.back = [];
   overlayOpen('dictBox');
   $('#dictTitle').textContent = word;
   $('#wcard').innerHTML = '<div class="wc-load"><span class="spin"></span></div>';
   try {
-    const [data] = await Promise.all([api('/api/dict/word', { w: word }), dictKnown()]);
+    const data = await api('/api/dict/word', { w: word });
+    if (seq !== D.seq) return;
+    D.known = vocab.known;               // the list of the Words tab, as it is now
     D.card = { data, i: 0 };
   } catch (e) {
+    if (seq !== D.seq) return;
     D.card = null;
     $('#wcard').innerHTML = `<div class="empty sm"><h3>“${esc(word)}”</h3><p>${esc(e.message)}</p>
       ${/dictionary/i.test(e.message) ? '<button class="btn primary" data-act="settings">Open Settings</button>' : ''}</div>`;
@@ -209,7 +205,6 @@ $('#wcard').addEventListener('click', async e => {
   } else if (act === 'known') {
     const on = D.known.has(d.key);
     on ? D.known.delete(d.key) : D.known.add(d.key);
-    if (D.knownLang === vLang()) { on ? vocab.known.delete(d.key) : vocab.known.add(d.key); }
     drawWord(); vRender();
     try { await api('/api/vocab/known', { lang: vLang(), [on ? 'remove' : 'add']: [d.key] }); } catch (err) { toast(err.message); }
   }

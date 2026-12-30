@@ -10,6 +10,7 @@ import os
 import subprocess
 import sys
 import threading
+from contextlib import contextmanager
 
 import audio_tools
 import transcribe
@@ -45,12 +46,23 @@ def _stop():
     p = _NOW.pop("p", None)
     if p and p.poll() is None:
         p.kill()
+        try:
+            p.wait(10)                  # its files are free only when it is really gone
+        except subprocess.TimeoutExpired:
+            pass
 
 
-def release() -> None:
-    """End the worker now, after the check it is busy with; the next check starts it again."""
+@contextmanager
+def released():
+    """While pip replaces the packages: the worker is ended (after the check it is busy with) and none is started."""
     with _LOCK:
         _stop()
+        _NOW["held"] = _NOW.get("held", 0) + 1
+    try:
+        yield
+    finally:
+        with _LOCK:
+            _NOW["held"] -= 1
 
 
 def _idle():
@@ -72,6 +84,8 @@ def _read(p) -> dict:
 
 
 def _worker(key):
+    if _NOW.get("held"):
+        raise RuntimeError("Speech recognition is being updated. Try again when that is finished.")
     p = _NOW.get("p")
     if p and p.poll() is None and _NOW.get("key") == key:
         return p
@@ -117,7 +131,7 @@ def check(key, pcm: str, media: str, start: float, end: float, digits: bool, lan
             p.stdin.write(json.dumps({"pcm": pcm, "media": media, "start": start, "end": end, "digits": digits, "lang": lang}) + "\n")
             p.stdin.flush()
             answer = _read(p)
-        except OSError as e:
+        except (OSError, ValueError) as e:
             _stop()
             raise RuntimeError(f"Speech recognition stopped ({e}).")
         _timer()

@@ -288,7 +288,8 @@ async function saveSrt() {
   const words = typeof vocab !== 'undefined' ? { focus: { ...vocab.focus }, off: new Set(vocab.iplusOff) } : null;
   const ticked = new Set(state.selected);
   const d = await api('/api/save_srt', { srt_path: $('#srtPath').value.trim(),
-    srt2_path: $('#srt2Path').value.trim(), save_text2: !!state.dirty2,
+    srt2_path: $('#srt2Path').value.trim(),
+    save_text2: !!state.dirty2 || (left > 0 && edHas2()),        // else the second line of a removed subtitle goes to its neighbour
     cues: state.cues.map(c => ({ start: c.start, end: c.end, text: c.text, text2: c.text2 || '' })) });
   clearDirty(); closeEditor();
   $('#srtPath').value = d.path; keep($('#srtPath'));

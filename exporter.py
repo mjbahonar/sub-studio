@@ -53,11 +53,16 @@ def _run(job: dict, p: dict) -> None:
             "srt_stem": Path(p["srt_path"]).stem,
         }
         job["total"] = len(chosen)
+        used = set()                             # with "overwrite", two clips of this export must still not share a name
 
         for seq, c in enumerate(chosen, 1):
             try:
                 stem = naming.render(p["template"], c, seq, ctx)
                 stem = naming.unique_stem(out, stem, exts, p["overwrite"])
+                name, n = stem, 2
+                while p["overwrite"] and stem.lower() in used:
+                    stem, n = f"{name}_{n}", n + 1
+                used.add(stem.lower())
                 clip_start = max(0, c.start - p["pre_ms"])
                 clip_end = c.end + p["post_ms"]
                 if p["save_audio"]:

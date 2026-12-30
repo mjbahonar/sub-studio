@@ -737,10 +737,11 @@ $('#trlGo').onclick = async () => {
   if (!(await ensureSaved())) return;
   const forSrt = $('#srtPath').value.trim();
   const py = $('#trPython') ? $('#trPython').value : '';
+  $('#trlGo').disabled = true;
   try {
     const { job } = await api('/api/tr/translate', { srt_path: $('#srtPath').value.trim(), src: $('#trlSrc').value, tgt: $('#trlTgt').value,
       python: py, device: $('#trDevice') && $('#trDevice').value === 'cuda' ? 'cuda' : 'cpu' });
-    trlJob = job; $('#trlGo').disabled = true; $('#trlCancel').classList.remove('hidden');
+    trlJob = job; $('#trlCancel').classList.remove('hidden');
     const poll = async () => {
       const j = await jobState(job);
       const last = j.lines && j.lines.length ? j.lines[j.lines.length - 1].t : '';
@@ -758,7 +759,7 @@ $('#trlGo').onclick = async () => {
       } else { $('#trlStatus').textContent = j.errors.join(' · '); $('#trlStatus').className = 'hint2 warn'; }
     };
     poll();
-  } catch (e) { toast(e.message); }
+  } catch (e) { $('#trlGo').disabled = false; toast(e.message); }
 };
 $('#trlCancel').onclick = () => { if (trlJob) api('/api/tr/cancel', { job: trlJob }).catch(() => {}); };
 
