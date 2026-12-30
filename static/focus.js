@@ -30,14 +30,20 @@ function fvGo(id, autoplay = true) {
   if (typeof sessTouch === 'function') sessTouch();
   if (fvEditing()) openEditor(id);                              // go on editing there
   fvRefresh();
-  const row = state.rows[id];
-  if (row) row.scrollIntoView({ block: 'nearest' });
+  fvShowRow();
   shAhead();
   if (autoplay && $('#fvAuto').checked && state.audioOk) {
     const c = fvCue();
     if (c) { if (state.playing === c.id) player.pause(); play(c); }
   }
 }
+// The current subtitle in the middle of the list, also when the list gets another height. Only the list scrolls, not the page.
+function fvShowRow() {
+  const list = $('#list'), row = fvOpenNow() && state.rows[fv.id]; if (!row) return;
+  const a = list.getBoundingClientRect(), b = row.getBoundingClientRect();
+  list.scrollTop += b.top - a.top - (a.height - b.height) / 2;
+}
+{ let was = 0; new ResizeObserver(() => { const h = $('#list').clientHeight + $('#list').clientWidth; if (Math.abs(h - was) > 4) { was = h; fvShowRow(); } }).observe($('#list')); }
 function fvMove(d) {
   const vis = visibleIds(), i = vis.indexOf(fv.id);
   const j = i < 0 ? 0 : i + d;
@@ -82,7 +88,8 @@ function fvSync() {
   const on = state.selected.has(fv.id);
   $('#fvSel').checked = on;
   $('#focusView').classList.toggle('on', on);
-  $('#fvPlay').innerHTML = (state.playing === fv.id && !player.paused) || shBusy() ? '&#10073;&#10073; Pause' : '&#9654; Play';
+  const plays = (state.playing === fv.id && !player.paused) || shBusy();
+  shIcon($('#fvPlay'), plays ? 'pause' : 'play'); $('#fvPlay').setAttribute('aria-label', plays ? 'Pause' : 'Play the original');
   shSync();
 }
 

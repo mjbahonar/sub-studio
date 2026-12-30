@@ -10,11 +10,35 @@ const suBusy = () => !!(su.st && su.st.job);
 
 function suModelSelect(value) {
   const s = document.createElement('select'); s.className = 'su-model'; s.setAttribute('aria-label', 'Whisper model');
-  su.st.models.forEach(m => s.add(new Option(`${su.st.cached.includes(m.name) ? '✓ ' : ''}${m.name} · ${m.size} · ${m.note}`, m.name)));
+  su.st.models.forEach(m => s.add(new Option(`${su.st.cached.includes(m.name) ? '✓ ' : ''}${trModelName(m.name)} · ${m.size} · ${m.note}`, m.name)));
   s.value = value;
   return s;
 }
+// every speech model: is it here, where, what it is used for; and the choice for each language
+function suModelsRow(i) {
+  const d = document.createElement('div'), f = su.st.folder; d.className = 'su'; d.dataset.id = 'model';
+  d.innerHTML = `<span class="pillstate ${i.ok ? 'ok' : 'bad'}">${i.ok ? '✓' : '✗'}</span><div class="su-t"><b>Speech models</b> <small>write subtitles and check your words; one is enough</small><div class="su-d"></div></div>`;
+  $('.su-d', d).textContent = `Folder (${f.kind}): ${f.path}${f.free ? ` · ${(f.free / 1e9).toFixed(1)} GB free` : ''}. New models are downloaded there.`;
+  const o = document.createElement('button'); o.className = 'btn sm'; o.textContent = 'Open folder'; o.onclick = () => api('/api/open_folder', { path: f.path }).catch(e => toast(e.message));
+  d.append(o, suPlace(i));
+  const box = document.createElement('div'); box.className = 'su-models'; d.append(box);
+  const h = document.createElement('div'); h.className = 'su-use'; h.innerHTML = '<b>Which model is used for each language</b><div id="suDefaults"></div>'; d.append(h);
+  return d;
+}
+function suModels() {
+  const box = $('#suList .su-models'); if (!box) return;
+  box.replaceChildren(...su.st.models.map(m => {
+    const r = document.createElement('div'); r.className = 'su-m'; r.dataset.model = m.name;
+    const used = tr.status ? trDefLangs().filter(l => m.ok && trDefault(l) === m.name).map(trLangName) : [];
+    r.innerHTML = `<span class="pillstate ${m.ok ? 'ok' : ''}">${m.ok ? '✓' : '–'}</span><div><b></b> <small></small> <span class="su-used"></span><div class="su-d" dir="ltr"></div></div>`;
+    $('b', r).textContent = trModelName(m.name); $('small', r).textContent = `${m.size} · ${m.note}`; $('.su-used', r).textContent = used.length ? 'Used for ' + used.join(', ') : '';
+    $('.su-d', r).textContent = (m.ok ? 'Downloaded: ' : 'Not downloaded. Goes to: ') + m.path;
+    if (!m.ok) { const b = document.createElement('button'); b.className = 'btn sm'; b.textContent = 'Download'; b.title = m.size; b.disabled = suBusy(); b.onclick = () => suInstall(['model'], m.name); r.append(b); }
+    return r;
+  }));
+}
 function suRow(i) {                       // one line in Settings
+  if (i.id === 'model') return suModelsRow(i);
   const d = document.createElement('div'); d.className = 'su'; d.dataset.id = i.id;
   d.innerHTML = `<span class="pillstate ${i.ok ? 'ok' : i.needed ? 'bad' : ''}">${i.ok ? '✓' : i.needed ? '✗' : '–'}</span><div class="su-t"><b></b> <small></small><div class="su-d" dir="ltr"></div></div>`;
   $('b', d).textContent = i.name; $('small', d).textContent = i.what;
@@ -22,14 +46,16 @@ function suRow(i) {                       // one line in Settings
   if (i.can) {
     const b = document.createElement('button'); b.className = 'btn sm'; b.disabled = suBusy();
     const label = () => {
-      const have = i.id === 'model' ? su.st.cached.includes(suModel(d)) : i.ok;
-      b.textContent = have ? 'Update' : 'Download'; b.title = suItemSize(i, suModel(d));
-      b.hidden = have && !['whisper', 'ytdlp', 'ffmpeg'].includes(i.id);      // models and the font do not change
+      b.textContent = i.ok ? 'Update' : 'Download'; b.title = i.size;
+      b.hidden = i.ok && !['whisper', 'ytdlp', 'ffmpeg'].includes(i.id);      // models and the font do not change
     };
     b.onclick = () => suInstall([i.id], suModel(d));
-    if (i.id === 'model') { const s = suModelSelect('small'); s.onchange = label; $('.su-t', d).append(s); }
     label(); d.append(b);
   } else if (!i.ok) $('.su-d', d).textContent = 'Install it with your system (brew / apt), or choose its place';
+  d.append(suPlace(i));
+  return d;
+}
+function suPlace(i) {                     // use a copy that is somewhere else
   const loc = document.createElement('details'); loc.className = 'su-loc';
   loc.innerHTML = `<summary>${i.path ? 'Location: chosen by you' : 'Use another location'}</summary><div class="field"><input id="su_${i.id}" spellcheck="false"><button class="btn">Browse</button></div><div class="note">Empty = found automatically.</div>`;
   const f = $('input', loc); f.value = i.path; f.placeholder = i.hint; f.setAttribute('aria-label', i.name + ' location');
@@ -38,8 +64,7 @@ function suRow(i) {                       // one line in Settings
     catch (e) { toast(e.message); }                  // the text stays, to correct it
   };
   $('button', loc).onclick = () => pickPath(i.kind, f.id);
-  d.append(loc);
-  return d;
+  return loc;
 }
 const SU_PLACES = { desktop: 'On the desktop', menu: 'In the Start menu', folder: 'In the app’s folder' };
 function suShortcuts(host) {
@@ -62,6 +87,7 @@ function suDraw() {
   const st = su.st; if (!st) return;
   const open = $$('#suList .su-loc').filter(x => x.open).map(x => x.closest('.su').dataset.id);
   $('#suList').replaceChildren(...st.items.map(suRow));
+  suModels(); trDrawDefaults();
   open.forEach(id => { $(`#suList .su[data-id="${id}"] .su-loc`).open = true; });
   const miss = st.items.filter(i => !i.ok && i.can);
   $('#suAll').hidden = !miss.length || suBusy();

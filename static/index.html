@@ -7,6 +7,7 @@
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
 <link rel="stylesheet" href="/static/style.css">
 <link rel="stylesheet" href="/static/modern.css" id="modernCss">
+<link rel="stylesheet" href="/static/mac.css" id="macCss" media="not all">
 <script>window.TOKEN = "__TOKEN__"; window.LOOK = "__LOOK__"; window.STORE = __STORE__;</script>
 <script src="/static/store.js"></script>
 <script src="/static/theme.js"></script>
@@ -53,10 +54,11 @@
       </div>
 
       <div class="card">
-        <h2>Whisper</h2>
-        <label class="check"><input type="checkbox" id="trDoWhisper" data-persist checked> Make subtitles with Whisper</label>
+        <h2>Speech to text</h2>
+        <label class="check"><input type="checkbox" id="trDoWhisper" data-persist checked> Make subtitles</label>
         <label>Model</label>
         <select id="trModel"></select>
+        <div class="note" id="trModelAt" dir="ltr" style="overflow-wrap:anywhere"></div>
         <div class="envrow" id="trModelRow" hidden><span class="pillstate" id="trModelState">Not downloaded yet</span><button class="btn sm" id="trGetModel">Download</button></div>
         <div class="grid2">
           <div><label>Language</label>
@@ -141,7 +143,7 @@
         <ul id="trErrors" class="errors"></ul>
       </div>
       <div id="trResult" class="result hidden"></div>
-      <div class="trlive" id="trLive"><div class="empty">Paste a link or pick a file, then press <b>Start</b>.<br><small>The subtitles appear here while Whisper works. faster-whisper is free and runs on your computer.</small></div></div>
+      <div class="trlive" id="trLive"><div class="empty">Paste a link or pick a file, then press <b>Start</b>.<br><small>The subtitles appear here while it works. faster-whisper is free and runs on your computer.</small></div></div>
       <details class="trlog"><summary>Log</summary><pre id="trLog"></pre></details>
       <div class="recent" id="trRecentWrap"><h3>Recent</h3><div id="trRecent"></div></div>
     </section>
@@ -337,37 +339,31 @@
       </div>
       <div id="focusView" class="focusview hidden">
         <div class="fv-head"><span class="fv-num" id="fvNum"></span><span class="fv-time" id="fvTime"></span><span class="spacer"></span>
-          <span class="fv-pos" id="fvPos"></span><button class="btn sm" id="fvEditBtn" title="Edit the sound (start, end, split, merge) and the text (E)">&#9998; Edit</button><button class="btn sm" id="fvClose" title="Close (Esc)">&#10005;</button></div>
+          <span class="fv-pos" id="fvPos"></span><label class="check fv-sel" title="Select / deselect (Enter)"><input type="checkbox" id="fvSel"> Selected</label><button class="btn sm" id="fvEditBtn" title="Edit the sound (start, end, split, merge) and the text (E)">&#9998; Edit</button><button class="btn sm" id="fvClose" title="Close (Esc)">&#10005;</button></div>
         <div class="fv-text" id="fvText" dir="auto"></div>
         <div class="fv-text2" id="fvText2" dir="auto"></div>
         <div id="fvSlot"></div>
-        <div class="fv-bar">
-          <button class="btn" id="fvPrev" title="Previous subtitle (&larr;)">&larr; Previous</button>
-          <label class="check fv-sel" title="Select / deselect (Enter)"><input type="checkbox" id="fvSel"> Selected</label>
-          <button class="btn primary fv-play" id="fvPlay" title="Play (Space)">&#9654; Play</button>
-          <label class="check" title="Play each subtitle when you move to it"><input type="checkbox" id="fvAuto" data-persist> Auto-play</label>
-          <button class="btn" id="fvNext" title="Next subtitle (&rarr;)">Next &rarr;</button>
-        </div>
-        <div class="fv-bar sh-bar" role="group" aria-label="Shadowing">
+        <div class="sh-set" role="group" aria-label="Shadowing">
           <label class="sh-f" title="Speed of the original, only in this view (S)">Speed <select id="shSpeed" data-persist><option value="1" selected>1&times;</option><option value="0.85">0.85&times;</option><option value="0.75">0.75&times;</option><option value="0.6">0.6&times;</option><option value="0.5">0.5&times;</option></select></label>
-          <label class="check" title="Play this subtitle again and again, with time to say it (L)"><input type="checkbox" id="shRepeat" data-persist> Repeat</label>
+          <label class="sh-f sh-sw" title="Play each subtitle when you move to it"><input type="checkbox" id="fvAuto" data-persist> Auto-play</label>
+          <label class="sh-f sh-sw" title="Play this subtitle again and again, with time to say it (L)"><input type="checkbox" id="shRepeat" data-persist> Repeat</label>
           <label class="sh-f" id="shPauseBox" title="The silence between two repeats">Pause <select id="shPause" data-persist><option value="say" selected>time to say it</option><option value="0">none</option><option value="1">1 s</option><option value="2">2 s</option><option value="4">4 s</option></select></label>
-          <label class="check" title="Listen first, read later: point at the text to see it (H)"><input type="checkbox" id="shBlind" data-persist> Hide text</label>
-          <label class="check" title="The recording ends by itself after about a second of silence"><input type="checkbox" id="shEnds" data-persist checked> Auto-stop</label>
-          <label class="check" title="After each recording Whisper writes down what it heard: right words green, nearly right ones amber, wrong ones red (K)"><input type="checkbox" id="shCheck" data-persist> Check my words</label>
-          <label class="sh-f" id="shModelBox" title="Until you close this page. The default for each language is in the Transcribe tab, under Whisper." hidden>with <select id="shModel"></select></label>
-          <span class="sh-rec">
-            <span class="sh-auto"><button class="btn" id="shAuto" title="Listen, say it, hear yourself, then the next subtitle. The recording ends when you stop speaking. (A)"><span id="shAutoTxt">Hands-free</span></button><select id="shTimes" data-persist title="How often each subtitle" aria-label="How often each subtitle"><option value="1" selected>1&times; each</option><option value="2">2&times; each</option><option value="3">3&times; each</option><option value="5">5&times; each</option></select></span>
-            <button class="btn" id="shRec" title="Record your voice for this subtitle (V). With headphones you can press Play meanwhile and speak along."><i class="dot"></i><span id="shRecTxt">Record</span></button>
-            <button class="btn" id="shMine" title="Play your recording (M)" disabled>My voice</button>
-            <button class="btn" id="shCmp" title="First the original, then your recording (C)" disabled>Compare</button>
-          </span>
+          <label class="sh-f sh-sw" title="Listen first, read later: point at the text to see it (H)"><input type="checkbox" id="shBlind" data-persist> Hide text</label>
+          <label class="sh-f sh-sw" title="The recording ends by itself when you are silent for about a second"><input type="checkbox" id="shAutoStop" data-persist checked> Auto-stop</label>
+          <label class="sh-f sh-sw" title="After each recording a speech model writes down what it heard: right words green, nearly right ones amber, wrong ones red (K)"><input type="checkbox" id="shCheck" data-persist> Check my words</label>
+          <label class="sh-f" id="shModelBox" title="Until you close this page. The default for each language is in Settings, under Speech models." hidden>with <select id="shModel"></select></label>
         </div>
-        <div class="sh-waves" id="shWaves" hidden>
-          <span class="sh-lab">Original <small id="shMsO"></small></span><canvas id="shWaveO" title="Click to play from here"></canvas>
-          <span class="sh-lab">You <small id="shMsM"></small></span><canvas id="shWaveM" title="Click to play from here"></canvas>
-          <span class="sh-step" id="shStep" role="status"></span>
-          <span class="sh-lab sh-wlab" id="shWordsLab" hidden>Words <small id="shScore"></small></span><div class="sh-words" id="shWords" role="status" hidden></div>
+        <div class="sh-rows" id="shWaves">
+          <div class="sh-row"><button class="sh-pb" id="fvPlay" title="Play the original (Space)" aria-label="Play the original"></button><b>Original</b><canvas id="shWaveO" title="Click to play from here"></canvas><small id="shMsO"></small></div>
+          <div class="sh-row me"><button class="sh-pb" id="shMine" title="Play your recording (M)" aria-label="Play your recording" disabled></button><b>You</b><canvas id="shWaveM" title="Click to play from here"></canvas><small id="shMsM"></small></div>
+        </div>
+        <div class="sh-msg"><div class="sh-step" id="shStep" role="status"></div><div class="sh-words" id="shWords" role="status" hidden></div></div>
+        <div class="sh-ctl">
+          <button class="btn" id="fvPrev" title="Previous subtitle (&larr;)">&larr; Previous</button>
+          <span class="sh-auto"><button class="btn" id="shAuto" title="Listen, say it, hear yourself, then the next subtitle. The recording ends when you stop speaking. (A)"><span id="shAutoTxt">Hands-free</span></button><select id="shTimes" data-persist title="How often each subtitle" aria-label="How often each subtitle"><option value="1" selected>1&times; each</option><option value="2">2&times; each</option><option value="3">3&times; each</option><option value="5">5&times; each</option></select></span>
+          <span class="sh-mic"><button id="shRec" aria-labelledby="shRecTxt" title="Record your voice for this subtitle (V). With headphones you can press Play meanwhile and speak along."></button><small id="shRecTxt">Record</small></span>
+          <button class="btn" id="shCmp" title="First the original, then your recording (C)" disabled>Compare</button>
+          <button class="btn" id="fvNext" title="Next subtitle (&rarr;)">Next &rarr;</button>
         </div>
       </div>
       <div id="list" class="list"></div>
@@ -596,7 +592,7 @@
     <div class="mh"><h3>Settings</h3><button class="x" data-close aria-label="Close">&times;</button></div>
     <div class="mb">
       <h4>Appearance</h4>
-      <div class="setrow"><span>Design</span><div class="seg" id="uiSeg"><button data-v="modern">Modern</button><button data-v="classic">Classic</button></div></div>
+      <div class="setrow"><span>Design</span><div class="seg" id="uiSeg"><button data-v="modern">Modern</button><button data-v="mac">macOS</button><button data-v="classic">Classic</button></div></div>
       <div class="setrow"><span>Colours</span><div class="seg" id="colorSeg"><button data-v="auto" title="Same as Windows / the browser">Auto</button><button data-v="light">Light</button><button data-v="dark">Dark</button></div></div>
       <div class="su-shortcuts">
         <h4 class="seth">Icon</h4>

@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -69,7 +70,7 @@ def status(fresh=False) -> dict:
              get("python_path"), "program", "The Python that has (or gets) faster-whisper"),
         item("ytdlp", "yt-dlp", "downloads from links", cmd, f"{st['ytdlp_version']} · {cmd[0]}" if cmd else "",
              "3 MB", get("ytdlp_path"), "program", "The yt-dlp program"),
-        item("model", "Whisper model", "what Whisper listens with", st["cached"], ", ".join(st["cached"]), "480 MB",
+        item("model", "Speech model", "what listens: a Whisper model, or TinyASR", st["cached"], ", ".join(st["cached"]), "480 MB",
              get("models_folder"), "folder", st["models_folder"] or "Hugging Face cache"),
         item("nllb", "Translation model", "translates subtitles offline (NLLB-200, not for commercial use)", st["nllb"]["cached"],
              (get("nllb_path") or "Hugging Face cache") if st["nllb"]["cached"] else "", "620 MB", get("nllb_path"), "folder", "Hugging Face cache"),
@@ -77,7 +78,13 @@ def status(fresh=False) -> dict:
              "250 KB", get("font_folder"), "folder", "Folder with Vazirmatn-Regular.ttf"),
     ]
     missing = any(not i["ok"] and i["needed"] for i in items)
-    return {"items": items, "models": st["models"], "cached": st["cached"], "job": running(), "windows": WIN,
+    base = transcribe.models_folder() or str(transcribe.hub_folder())
+    try:
+        free = shutil.disk_usage(base).free
+    except OSError:
+        free = 0
+    kind = "chosen by you" if get("models_folder") else "shared with Sentence Lab" if transcribe.models_folder() else "the cache of Hugging Face"
+    return {"items": items, "folder": {"path": base, "kind": kind, "free": free}, "models": st["models"], "cached": st["cached"], "job": running(), "windows": WIN,
             "first": missing and not get("setup_seen"), "shortcuts": shortcuts()}
 
 
@@ -211,11 +218,11 @@ def install(items, model: str = "small", python: str = "") -> str:
                 settings.put("ytdlp_path", "")               # else the old copy would stay in use
             return None
         py = python_now()
-        if not py:
+        if not py and not (i == "model" and model == transcribe.TINY):
             raise RuntimeError("needs faster-whisper first.")
         return transcribe.fetch_model(job_id, job, model if i == "model" else "nllb", py)
 
-    names = {"ffmpeg": "ffmpeg", "whisper": "faster-whisper", "ytdlp": "yt-dlp", "model": "Whisper model " + model,
+    names = {"ffmpeg": "ffmpeg", "whisper": "faster-whisper", "ytdlp": "yt-dlp", "model": "the model " + model,
              "nllb": "the translation model", "font": "the Vazirmatn font"}
 
     def run():

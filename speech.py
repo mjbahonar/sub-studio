@@ -1,6 +1,6 @@
-"""Check my words (shadowing): what Whisper hears in a short recording of the user.
+"""Check my words (shadowing): what Whisper or TinyASR hears in a short recording of the user.
 
-One `whisper_worker.py` process in "serve" mode is kept with its model loaded, because loading takes seconds.
+One `whisper_worker.py` (or `tiny_worker.py`) process in "serve" mode is kept with its model loaded, because loading takes seconds.
 It ends when the app ends (stdin closes) or after IDLE seconds without work, to give the memory back.
 Only models that are already on this computer are used; nothing is downloaded here."""
 from __future__ import annotations
@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
 import threading
 
 import audio_tools
@@ -18,20 +19,22 @@ _LOCK = threading.Lock()
 _NOW = {}                       # "p": the running worker, "key": (python, model, device), "timer": the idle timer
 
 
-def models() -> list:
-    """Models on this computer, smallest first."""
-    return transcribe.cached_models()
+def models(lang: str = "") -> list:
+    """Models on this computer (that know this language), smallest first."""
+    return [m for m in transcribe.cached_models() if not lang or lang in transcribe.KNOWS.get(m, (lang,))]
 
 
 def choose(model: str, lang: str = "") -> str:
-    have = models()
+    have = models(lang)
     if not have:
-        raise RuntimeError("There is no Whisper model on this computer yet. Download one in the Transcribe tab, under Model.")
+        raise RuntimeError("There is no speech model for this on this computer yet. Download one in the Transcribe tab, under Model.")
     best = transcribe.default_model(lang)
     return model if model in have else best if best in have else have[-1]
 
 
-def python(wanted: str) -> str:
+def python(wanted: str, model: str = "") -> str:
+    if model == transcribe.TINY:
+        return sys.executable
     for py in [wanted] + transcribe.find_pythons():
         if py and transcribe.probe_python(py)["whisper"]:
             return py
@@ -59,7 +62,7 @@ def _read(p) -> dict:
         if line.startswith("@@"):
             return json.loads(line[2:])
         last = line.strip() or last
-    return {"error": last or "Whisper stopped"}
+    return {"error": last or "Speech recognition stopped"}
 
 
 def _worker(key):
@@ -69,12 +72,12 @@ def _worker(key):
     _stop()
     env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1", HF_HUB_DISABLE_SYMLINKS_WARNING="1")
     args = {"serve": True, "model": transcribe.model_path(key[1]), "device": key[2], "ffmpeg": audio_tools.find_ffmpeg() or ""}
-    p = subprocess.Popen([key[0], "-u", str(transcribe.WORKER), json.dumps(args)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+    p = subprocess.Popen([key[0], "-u", str(transcribe.TINY_WORKER if key[1] == transcribe.TINY else transcribe.WORKER), json.dumps(args)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                          stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", env=env, **transcribe.NO_WINDOW)
     first = _read(p)
     if not first.get("ready"):
         p.kill()
-        raise RuntimeError(first.get("error") or "Whisper did not start")
+        raise RuntimeError(first.get("error") or "Speech recognition did not start")
     _NOW.update(p=p, key=key)
     return p
 
@@ -110,8 +113,8 @@ def check(key, pcm: str, media: str, start: float, end: float, digits: bool, lan
             answer = _read(p)
         except OSError as e:
             _stop()
-            raise RuntimeError(f"Whisper stopped ({e}).")
+            raise RuntimeError(f"Speech recognition stopped ({e}).")
         _timer()
     if "text" not in answer:
-        raise RuntimeError(answer.get("error") or "Whisper gave no answer")
-    return answer
+        raise RuntimeError(answer.get("error") or "Speech recognition gave no answer")
+    return dict(answer, model=key[1])

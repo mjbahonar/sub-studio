@@ -285,7 +285,10 @@ def api_tr_start(b):
         if not p["transcribe"]:
             raise ApiError("Nothing to do: enable Whisper transcription.")
         p["file"] = f
-    if p["transcribe"] and not transcribe.probe_python(p["python"])["whisper"]:
+    knows = transcribe.KNOWS.get(p["model"])
+    if p["transcribe"] and knows and p["language"] and p["language"] not in knows:
+        raise ApiError("TinyASR knows only Norwegian, English and Persian. Choose another model for this language.")
+    if p["transcribe"] and not knows and not transcribe.probe_python(p["python"])["whisper"]:
         raise ApiError("faster-whisper is not installed for the chosen Python. Click Install first.")
     return {"job": transcribe.start(p)}
 
@@ -313,7 +316,7 @@ def api_tr_model(b):
     if b.get("model") not in {m[0] for m in transcribe.MODELS}:
         raise ApiError("Unknown model.")
     py = _check_python(b.get("python"))
-    if not transcribe.probe_python(py)["whisper"]:
+    if b["model"] != transcribe.TINY and not transcribe.probe_python(py)["whisper"]:
         raise ApiError("Install faster-whisper first (Python for Whisper, below).")
     return {"job": transcribe.get_model({"model": b["model"], "python": py})}
 
@@ -332,8 +335,9 @@ def api_tr_install(b):
 
 def _speech_key(b):
     try:
-        py = speech.python(_check_python(b["python"]) if b.get("python") else "")
-        return py, speech.choose(str(b.get("model") or ""), str(b.get("lang") or "")), b.get("device") if b.get("device") in ("cpu", "cuda", "auto") else "cpu"
+        model = speech.choose(str(b.get("model") or ""), str(b.get("lang") or ""))
+        py = speech.python(_check_python(b["python"]) if b.get("python") else "", model)
+        return py, model, b.get("device") if b.get("device") in ("cpu", "cuda", "auto") else "cpu"
     except RuntimeError as e:
         raise ApiError(str(e))
 
@@ -341,7 +345,7 @@ def _speech_key(b):
 def api_speech_warm(b):
     key = _speech_key(b)
     speech.warm(key)
-    return {"model": key[1], "models": speech.models()}
+    return {"model": key[1], "models": speech.models(str(b.get("lang") or ""))}
 
 
 def api_speech_check(b):
@@ -464,7 +468,7 @@ def api_save_text(b):
 SESSION_EXT = ".json"
 
 
-LOOK = {"ui": ("modern", "classic"), "colors": ("auto", "light", "dark")}
+LOOK = {"ui": ("modern", "mac", "classic"), "colors": ("auto", "light", "dark")}
 
 
 def saved_look() -> str:

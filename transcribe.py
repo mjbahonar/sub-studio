@@ -3,9 +3,12 @@
 Both tools are OPTIONAL and run as subprocesses, so the app itself stays standard-library only:
 - yt-dlp: `python -m yt_dlp` (this Python) or a `yt-dlp` executable on PATH.
 - faster-whisper: `whisper_worker.py` runs under a Python the user picks (it may differ from this one).
+- TinyASR: one more model in the list, but with an own worker (`tiny_worker.py`) and package (wasmtime, in this Python).
 """
 from __future__ import annotations
 
+import importlib
+import importlib.util
 import json
 import os
 import re
@@ -24,9 +27,11 @@ import naming
 import settings
 import srt_parser
 import text_tools
+import tiny_worker
 
 HERE = Path(__file__).resolve().parent
 WORKER = HERE / "whisper_worker.py"
+TINY, TINY_WORKER = "tinyasr", HERE / "tiny_worker.py"
 NO_WINDOW = {"creationflags": 0x08000000} if sys.platform.startswith("win") else {}
 PROCS = {}            # job id -> running Popen (kept out of JOBS so JOBS stays JSON)
 MODELS = [            # (name, size, note)
@@ -37,9 +42,11 @@ MODELS = [            # (name, size, note)
     ("large-v3-turbo", "1.6 GB", "near large-v3 quality, much faster"),
     ("large-v3", "3 GB", "best quality, slowest"),
     ("nb-whisper-medium", "3 GB", "only for Norwegian, from the National Library of Norway"),
+    (TINY, "114 MB", "small and light, by Telegram: only Norwegian, English and Persian"),
 ]
 MODEL_REPOS = {"large-v3-turbo": "mobiuslabsgmbh--faster-whisper-large-v3-turbo"}
 MADE_FOR = {"nb-whisper-medium": "no"}      # models that are good at one language only
+KNOWS = {TINY: tuple(tiny_worker.PACKS)}   # models that cannot be used for any other language
 _PY_CACHE = {}
 _STATUS_LOCK = threading.Lock()
 
@@ -152,6 +159,24 @@ def set_models_folder(folder: str) -> None:
     settings.put("models_folder", folder)
 
 
+def tiny_folder() -> str:
+    return os.path.join(models_folder() or str(HERE / "models"), TINY)
+
+
+def has_wasmtime() -> bool:
+    """The package that runs TinyASR; pip may have installed it since the app started."""
+    import site
+    folder = site.getusersitepackages() if site.ENABLE_USER_SITE else ""
+    if folder and os.path.isdir(folder) and folder not in sys.path:
+        site.addsitedir(folder)
+    importlib.invalidate_caches()
+    return bool(importlib.util.find_spec("wasmtime"))
+
+
+def has_tiny() -> bool:
+    return all(os.path.isfile(os.path.join(tiny_folder(), f)) for f in tiny_worker.FILES) and has_wasmtime()
+
+
 def hub_name(name: str) -> str:
     """What faster-whisper downloads for this model."""
     return "NbAiLab/" + name if name.startswith("nb-") else name
@@ -159,6 +184,8 @@ def hub_name(name: str) -> str:
 
 def model_path(name: str) -> str:
     """What faster-whisper gets: the model's folder, or its name (Hugging Face cache, downloaded when missing)."""
+    if name == TINY:
+        return tiny_folder()
     base = models_folder()
     p = os.path.join(base, name) if base else ""
     return p if p and os.path.isfile(os.path.join(p, "model.bin")) else hub_name(name)
@@ -168,14 +195,32 @@ def default_model(lang: str = "") -> str:
     """The model for a language when nobody chose one: one made for it, else the best general one on this computer."""
     have = cached_models()
     own = [m for m in have if MADE_FOR.get(m) == lang and lang]
-    return (own + [m for m in ("large-v3-turbo", "small", "medium", "large-v3", "base", "tiny") if m in have] + ["small"])[0]
+    return (own + [m for m in ("large-v3-turbo", "small", "medium", "large-v3", "base", "tiny") if m in have]
+            + [TINY for _ in "1" if TINY in have and lang in KNOWS[TINY]] + ["small"])[0]      # TinyASR hears an accent less well: only when there is no other
+
+
+def hub_folder() -> Path:
+    return Path(os.environ.get("HF_HUB_CACHE") or os.environ.get("HUGGINGFACE_HUB_CACHE")
+                or Path(os.environ.get("HF_HOME", Path.home() / ".cache" / "huggingface")) / "hub")
+
+
+def model_places() -> list:
+    """The models with the folder where each one is, or where a download puts it."""
+    have, base, out = cached_models(), models_folder(), []
+    for name, size, note in MODELS:
+        path = model_path(name)
+        if name != TINY and path == hub_name(name):                 # not in the models folder
+            path = str(hub_folder()) if name in have or not base else os.path.join(base, name)
+        out.append({"name": name, "size": size, "note": note, "ok": name in have, "path": os.path.normpath(path)})
+    return out
 
 
 def cached_models() -> list:
-    hub = Path(os.environ.get("HF_HUB_CACHE") or os.environ.get("HUGGINGFACE_HUB_CACHE")
-               or Path(os.environ.get("HF_HOME", Path.home() / ".cache" / "huggingface")) / "hub")
-    have = []
+    hub, have = hub_folder(), []
     for name, _, _ in MODELS:
+        if name == TINY:
+            have += [TINY] if has_tiny() else []
+            continue
         repo = MODEL_REPOS.get(name) or ("Systran--faster-whisper-" + name if hub_name(name) == name else hub_name(name).replace("/", "--"))
         snaps = hub / f"models--{repo}" / "snapshots"
         if model_path(name) != hub_name(name) or snaps.is_dir() and any((s / "model.bin").exists() for s in snaps.iterdir()):
@@ -190,8 +235,8 @@ def status(fresh=False) -> dict:
         cmd, ver = yt.result()
     return {"pythons": pys, "ytdlp": cmd is not None, "ytdlp_version": ver,
             "ytdlp_kind": "" if not cmd else ("python module" if len(cmd) > 1 else "yt-dlp.exe"), "ffmpeg": audio_tools.find_ffmpeg() is not None,
-            "models": [{"name": n, "size": s, "note": t} for n, s, t in MODELS], "cached": cached_models(),
-            "auto": dict({"": default_model()}, **{lang: default_model(lang) for lang in MADE_FOR.values()}),      # "" = other languages
+            "models": model_places(), "cached": cached_models(), "knows": KNOWS,
+            "auto": dict({"": default_model()}, **{lang: default_model(lang) for lang in KNOWS[TINY]}),      # "" = other languages
             "models_folder": models_folder(), "models_folder_set": bool(settings.get("models_folder")),
             "nllb": {"cached": nllb_cached(), "langs": [[k, v[1]] for k, v in NLLB.items()]},
             "default_python": next((p["path"] for p in pys if p["whisper"]), sys.executable)}
@@ -332,7 +377,10 @@ def _whisper(job_id, job, p, media, share):
     out = str(out_dir / (stem + ".srt"))
     name = p.get("model") or "small"
     model, base = model_path(name), models_folder()
-    to = os.path.join(base, name) if base and name not in cached_models() else ""      # a missing model is downloaded there
+    tiny = name == TINY
+    if tiny and name not in cached_models():
+        fetch_model(job_id, job, name, py)
+    to = os.path.join(base, name) if base and not tiny and name not in cached_models() else ""      # a missing model is downloaded there
     args = {"media": media, "out": out, "model": model, "to": to, "language": p.get("language") or "",
             "device": p.get("device") or "cpu", "vad": p.get("vad", True), "mode": p.get("mode") or "sentences",
             "max_dur": p.get("max_dur") or 12, "prompt": p.get("prompt") or "", "reference": p.get("reference") or "",
@@ -363,7 +411,7 @@ def _whisper(job_id, job, p, media, share):
                 job["stage"] = m.get("msg", "Reading audio...")
             elif m.get("stage") == "transcribe":
                 job["language"], job["duration"] = m.get("language", ""), m.get("duration", 0)
-                job["stage"] = f"Transcribing ({job['language']})..."
+                job["stage"] = f"Transcribing ({job['language']}) with {name}..."
             elif "pos" in m:
                 job["pos"], job["elapsed"] = m["pos"], m.get("elapsed", 0)
                 if job["duration"]:
@@ -371,11 +419,12 @@ def _whisper(job_id, job, p, media, share):
                 if m.get("t"):
                     job["lines"] = (job["lines"] + [{"s": m["s"], "e": m["e"], "t": m["t"]}])[-60:]
 
-        code = _stream(job_id, job, [py, "-u", str(WORKER), json.dumps(args)], on_line, env)
+        code = _stream(job_id, job, [sys.executable if tiny else py, "-u", str(TINY_WORKER if tiny else WORKER), json.dumps(args)], on_line, env)
         return code, result
 
-    job["stage"] = "Starting Whisper..."
-    code, res = attempt(args["device"])
+    job["model"] = name
+    job["stage"] = "Starting TinyASR..." if tiny else "Starting Whisper..."
+    code, res = attempt("cpu" if tiny else args["device"])
     if not job["cancelled"] and "done" not in res and args["device"] != "cpu":
         job["errors"].append(f"GPU failed ({res.get('error') or 'worker exited'}) - retrying on CPU.")
         job["lines"] = []
@@ -383,7 +432,7 @@ def _whisper(job_id, job, p, media, share):
     if job["cancelled"]:
         raise RuntimeError("Cancelled.")
     if "done" not in res:
-        raise RuntimeError(res.get("error") or ("Whisper stopped (exit code %s). " % code) + (job["log"][-1] if job["log"] else ""))
+        raise RuntimeError(res.get("error") or ("Speech recognition stopped (exit code %s). " % code) + (job["log"][-1] if job["log"] else ""))
     job["srt"] = res["done"]
     job["count"] = res.get("count", 0)
     if p.get("save_txt"):
@@ -415,12 +464,13 @@ _BAR = re.compile(r"(\d+)%\|.*?/\s*[\d.]+[GM]")       # a progress bar of Huggin
 
 
 def fetch_model(job_id, job, name, py) -> None:
-    """Download a Whisper model into the models folder (without one: the Hugging Face cache), or "nllb" into that cache."""
+    """Download a speech model into the models folder (without one: the Hugging Face cache), or "nllb" into that cache."""
     result, base = {}, models_folder()
 
     def on_line(line):
         if line.startswith("@@"):
             result.update(json.loads(line[2:]))
+            job["part"] = result.get("part", job.get("part", 0))
             return
         m = _BAR.search(line)
         if m:
@@ -434,6 +484,11 @@ def fetch_model(job_id, job, name, py) -> None:
         size = next(s for n, s, _ in MODELS if n == name)
         job["stage"] = f"Downloading {name} ({size})..."
         worker, args = WORKER, {"get": hub_name(name), "to": os.path.join(base, name) if base else ""}
+    if name == TINY:                             # one button: also the package that runs it
+        if not has_wasmtime():
+            pip_install(job_id, job, "tiny", sys.executable)
+            job["stage"] = f"Downloading {name} ({size})..."
+        py, worker, args = sys.executable, TINY_WORKER, {"get": name, "to": tiny_folder()}
     env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1", HF_HUB_DISABLE_SYMLINKS_WARNING="1")
     _stream(job_id, job, [py, "-u", str(worker), json.dumps(args)], on_line, env)
     if job["cancelled"]:
@@ -448,7 +503,7 @@ def get_model(p: dict) -> str:
 
 def pip_install(job_id, job, what, py) -> None:
     """pip install faster-whisper into `py`, or yt-dlp into the app's own Python."""
-    pkg = {"whisper": "faster-whisper", "ytdlp": "yt-dlp"}.get(what)
+    pkg = {"whisper": "faster-whisper", "ytdlp": "yt-dlp", "tiny": "wasmtime"}.get(what)
     if not pkg:
         raise RuntimeError("Unknown package.")
     target = py if what == "whisper" else sys.executable

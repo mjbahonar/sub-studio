@@ -1,0 +1,82 @@
+/* The macOS design: only a look, on top of modern.css (see theme.js). Places and sizes are Modern's: change them there.
+   In the style of the Dictionary app's macOS theme: a soft colourful wallpaper, a translucent side bar, the work area
+   in a white window with the red, yellow and green buttons (decoration only), blue accents, the system font. */
+:root {
+  --card: #ffffff; --panel: #f5f5f7; --bg: #e9e9ee; --text: #1d1d1f; --muted: #5c5c62; --line: rgba(0,0,0,.1); --ink: #0068d6;
+  --accent: #005cc0; --accent-soft: #e0edff; --accent-text: #fff; --sel: #e8f2ff;
+  --danger: #c9001a; --warn: #7a4b00; --ok: #17702f;
+  --win: rgba(255,255,255,.93); --side: rgba(236,236,241,.72); --side-solid: rgba(236,236,241,.95); --tint: rgba(0,0,0,.03);
+  --fill: linear-gradient(#1a74de, #0062cc); --btn: #fff; --thumb: #fff; --edge: rgba(0,0,0,.16); --ring: rgba(0,122,255,.3);
+  --win-shadow: 0 0 0 .5px rgba(0,0,0,.12), 0 10px 30px rgba(0,0,0,.12);
+  --pop: 0 0 0 .5px rgba(0,0,0,.18), 0 22px 60px rgba(0,0,0,.3);
+  --num: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  background: radial-gradient(60vw 60vh at 10% 0%, #f6c6d8, transparent 70%), radial-gradient(60vw 60vh at 100% 20%, #b9c7f5, transparent 70%),
+    radial-gradient(70vw 60vh at 40% 110%, #f8d9b5, transparent 70%), #e8e4f2;
+  background-attachment: fixed;
+}
+html[data-theme="dark"] {
+  --card: #2c2c2e; --panel: #323234; --bg: #3d3d40; --text: #f5f5f7; --muted: #aeaeb3; --line: rgba(255,255,255,.12); --ink: #0068d6;
+  --accent: #6cb3ff; --accent-soft: #1f3d5f; --accent-text: #fff; --sel: #25384f;
+  --danger: #ff8a82; --warn: #f0be62; --ok: #4fd873;
+  --win: rgba(44,44,46,.92); --side: rgba(30,30,32,.72); --side-solid: rgba(36,36,38,.96); --tint: rgba(255,255,255,.035);
+  --btn: #48484b; --thumb: #636367; --edge: rgba(255,255,255,.13); --ring: rgba(10,132,255,.45);
+  --win-shadow: 0 0 0 .5px rgba(255,255,255,.12), 0 12px 32px rgba(0,0,0,.5);
+  --pop: 0 0 0 .5px rgba(255,255,255,.18), 0 22px 60px rgba(0,0,0,.65);
+  background: radial-gradient(60vw 60vh at 10% 0%, rgba(120,50,110,.55), transparent 70%), radial-gradient(60vw 60vh at 100% 20%, rgba(40,60,140,.55), transparent 70%),
+    radial-gradient(70vw 60vh at 40% 110%, rgba(140,80,40,.45), transparent 70%), #1c1c1e;
+  background-attachment: fixed;
+}
+body { background: none; font-family: "SA Persian", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", Roboto, system-ui, sans-serif; }
+
+/* ---------------------------------------------------------------- side bar: navigation and settings, both glass */
+.top, .side { background: var(--side); -webkit-backdrop-filter: saturate(180%) blur(24px); backdrop-filter: saturate(180%) blur(24px); }
+.logo { border-radius: 9px; box-shadow: 0 2px 6px rgba(0,0,0,.2); }
+.tab:hover:not(.active), .gear:hover { background: var(--tint); }
+.tab.active { background: var(--fill); color: #fff; box-shadow: 0 1px 3px rgba(0,60,140,.35); }
+
+/* ---------------------------------------------------------------- the work area is a window */
+:is(.listpane, .outpane).card { margin: 14px; background: var(--win); border-radius: 12px; box-shadow: var(--win-shadow); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); }
+:is(.listpane, .outpane).card::before { content: ""; flex: none; height: 30px;
+  background: radial-gradient(circle at 18px 16px, #ff5f57 0 6px, transparent 6.5px), radial-gradient(circle at 38px 16px, #febc2e 0 6px, transparent 6.5px),
+    radial-gradient(circle at 58px 16px, #28c840 0 6px, transparent 6.5px); }
+.sessbar, .toolbar, .progress, .outpane textarea, .outpane textarea:hover, .outpane textarea:focus { background: none; }
+.sessbar { border-top: 0; }
+.focusview, .focusview.on, .editor, .ankistage { background: var(--tint); }
+.row:hover, .arow:hover, .vrow:hover, .vsent:hover, .vsent.on:hover { background: var(--tint); }
+.row.cur, .row.editing, .arow.cur { background: var(--sel); box-shadow: inset 3px 0 0 #007aff; }
+.play { color: var(--accent); }
+.fv-text { font-weight: 700; } .fv-text:not(:dir(rtl)) { letter-spacing: -.02em; }
+.start h2 { font-weight: 700; } .start h2:not(:dir(rtl)) { letter-spacing: -.02em; }
+.st-item { background: var(--btn); box-shadow: 0 0 0 .5px var(--edge), 0 1px 3px rgba(0,0,0,.1); }
+.vrow .vex mark, .vsent mark { background: #fff3a8; color: #1d1d1f; }
+html[data-theme="dark"] :is(.vrow .vex mark, .vsent mark) { background: #5c5118; color: #fff; }
+
+/* ---------------------------------------------------------------- controls */
+input, select, textarea, .field { border-radius: 7px; border-color: var(--edge); }
+.side :is(input, select, textarea), .side .field { background-color: var(--card); } .side .field :is(input, select) { background-color: transparent; }
+input:focus, select:focus, textarea:focus, .field:focus-within { border-color: #007aff; box-shadow: 0 0 0 3px var(--ring); }
+input[type=checkbox] { accent-color: #0068d6; }
+.btn { border-radius: 7px; border: .5px solid var(--edge); background: var(--btn); box-shadow: 0 .5px 1.5px rgba(0,0,0,.18); }
+.btn:hover { border-color: var(--edge); background: color-mix(in srgb, var(--btn) 92%, var(--text)); }
+.btn:active:not(:disabled) { transform: none; filter: brightness(.93); }
+.btn.primary { background: var(--fill); border-color: #0058b8; color: #fff; }
+.btn.primary:hover { background: var(--fill); color: #fff; filter: brightness(1.06); }
+.side .btn.primary, .side .btn.primary:hover { background: var(--btn); border-color: var(--edge); }
+:is(.field, .btngroup) .btn, .btn.ghost, .btn.quiet:not(:hover) { box-shadow: none; } .btn.ghost { background: none; }
+.btn.sm.on { background: var(--accent-soft); color: var(--accent); }
+.seg { background: var(--bg); border-radius: 8px; } .seg button { border-radius: 6px; }
+.seg button.on, html[data-theme="dark"] .seg button.on { background: var(--thumb); box-shadow: 0 0 0 .5px var(--edge), 0 1px 3px rgba(0,0,0,.15); }
+.side .chip:not(.on), .side .preview { background: var(--card); }
+:is(.side, .list, .mb, .outpane textarea) { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--muted) 45%, transparent) transparent; }
+
+/* ---------------------------------------------------------------- dialogs: the red button closes */
+.modal { border-radius: 12px; background: var(--card); }
+.mh { display: grid; grid-template-columns: 28px minmax(0, 1fr) 28px; align-items: center; padding: 12px 14px 8px; }
+.mh h3 { grid-area: 1 / 2; text-align: center; font-weight: 700; }
+.mh .x { grid-area: 1 / 1; width: 28px; height: 28px; font-size: 13px; line-height: 1; font-weight: 700; color: #5c0b07; background: radial-gradient(circle, #ff6a60 0 7px, transparent 7.6px); }
+.mh .x:hover { color: #000; background: radial-gradient(circle, #ff8078 0 7px, transparent 7.6px); }
+
+@media (max-width: 900px) {
+  .top { background: var(--side-solid); }          /* the page scrolls behind it */
+  :is(.listpane, .outpane).card { margin: 10px; }
+}

@@ -5,6 +5,9 @@
 'use strict';
 const sh = { wait: null, cmp: false, auto: null, rec: null, asking: false, recs: new Map(), mine: new Audio(), mic: null, orig: new Map() };
 const REC_MAX = 60000, PEAK_MS = 10, TAIL = 180, MIC_KEEP = 30000;
+const SH_ICONS = { play: '<path d="M8 5.2v13.6L19 12z"/>', pause: '<path d="M7 5h3.6v14H7zM13.4 5H17v14h-3.6z"/>', stop: '<rect x="7" y="7" width="10" height="10" rx="2"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>' };
+const shIcon = (b, name) => { if (b.dataset.icon !== name) { b.dataset.icon = name; b.innerHTML = `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${SH_ICONS[name]}</svg>`; } };
 const shActive = () => fvOpenNow() && ed.id === null && $('#tab-cut').classList.contains('active');
 const shKeyOf = (c) => $('#audioPath').value.trim() + '|' + c.start;      // ids change when the SRT is saved, times do not
 const shMine = () => { const c = fvCue(); return c ? sh.recs.get(shKeyOf(c)) : undefined; };      // see shTake
@@ -168,18 +171,18 @@ async function shRecord() {
   if (!shActive() || fv.id !== id) return shMicLater();                    // moved on while the browser asked
   shRecStart(false);
 }
-// Silence that ends a recording by itself (Hands-free, or Auto-stop): 1 s, or longer than the longest pause inside the original sentence.
+// Silence that ends a recording by itself (Hands-free, or Auto-stop): 0.8 s, or longer than the longest pause inside the original sentence.
 function shQuiet(c) {
   const o = shOrig(c); let run = 0, most = 0;
   if (o.peaks && o.speech) for (let i = o.speech[0]; i <= o.speech[1]; i++) { run = o.peaks[i] > 0.1 ? 0 : run + 1; most = Math.max(most, run); }
-  return Math.min(3000, Math.max(1000, most * (o.peaks ? o.ms / o.peaks.length : 0) / fvRate() + 500));
+  return Math.min(3000, Math.max(800, most * (o.peaks ? o.ms / o.peaks.length : 0) / fvRate() + 400));
 }
 function shRecStart(auto) {
   const mic = sh.mic;
   if (!mic) { shStop(); return fvSync(); }
   const c = fvCue(), key = shKeyOf(c), run = sh.auto, limit = shClipMs(c) / fvRate() * 1.6 + 2500;
   const rate = mic.ctx.sampleRate, step = Math.round(rate * PEAK_MS / 1000), chunks = [], live = [], rec = { end: null };
-  let n = 0, top = 0, floor = 1, loud = 0, last = 0;
+  let n = 0, top = 0, floor = 1, peak = 0, loud = 0, last = 0;
   clearTimeout(sh.micTimer);
   rec.finish = () => {
     if (sh.rec !== rec) return;
@@ -197,7 +200,7 @@ function shRecStart(auto) {
     if (run && sh.auto === run) { if (take) shPlayMine(); else shStop(); }
     fvSync();
   };
-  const show = () => { const s = Math.floor(n / rate); $('#shRecTxt').textContent = `Stop ${Math.floor(s / 60)}:${pad(s % 60)}`; shDraw(); };
+  const show = () => { const s = Math.floor(n / rate); $('#shRecTxt').textContent = `Stop ${Math.floor(s / 60)}:${pad(s % 60)}`; $('#shRec').style.setProperty('--lv', Math.min(1, Math.max(0, ...live.slice(-8)) * 3).toFixed(2)); shDraw(); };
   mic.on = (b) => {
     chunks.push(b);
     for (const v of b) {
@@ -207,12 +210,13 @@ function shRecStart(auto) {
       if (live.length % 5) continue;                                       // every 50 ms: is that a voice?
       const ms = live.length * PEAK_MS, now = Math.max(...live.slice(-5));
       if (ms > 150) floor = Math.min(floor, Math.max(now, 0.002));
-      if (now > Math.max(0.008, floor * 3)) { loud++; last = ms; }
+      peak = Math.max(peak * 0.995, now);                                  // noise far below your voice is silence too (a fan, breathing)
+      if (now > Math.max(0.008, floor * 3, peak * 0.1)) { loud++; last = ms; }
     }
     show();
     const ms = n / rate * 1000;
     if (!auto && !player.paused) last = ms;                                // speaking along with the original: wait for its end
-    const ends = auto || $('#shEnds').checked, still = ms - last > shQuiet(c);      // asked each time: the peaks of the original may still be on their way
+    const ends = auto || $('#shAutoStop').checked, still = ms - last > shQuiet(c);      // asked each time: the peaks of the original may still be on their way
     if (ms > REC_MAX || (ends && (loud >= 3 ? still : still && ms > limit + 1500)) || (auto && ms > limit + 4000)) shRecStop();
   };
   sh.rec = rec; sh.live = live;
@@ -273,18 +277,18 @@ function shLane(cv, peaks, stepMs, off, total, color, head) {
   const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight, g = cv.getContext('2d');
   if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
   g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h); g.fillStyle = color;
-  const at = (x) => peaks.slice(Math.max(0, Math.floor((x / w * total - off) / stepMs)), Math.max(0, Math.ceil(((x + 3) / w * total - off) / stepMs)));
-  for (let x = 0; peaks && x < w; x += 3) {
+  const at = (x) => peaks.slice(Math.max(0, Math.floor((x / w * total - off) / stepMs)), Math.max(0, Math.ceil(((x + 4) / w * total - off) / stepMs)));
+  for (let x = 0; peaks && x < w; x += 4) {
     const seg = at(x); if (!seg.length) continue;
-    const v = Math.max(1, Math.min(1, Math.max(...seg)) * (h / 2 - 2));
-    g.globalAlpha = head === null || x / w * total <= head ? 0.95 : 0.45; g.fillRect(x, h / 2 - v, 2, v * 2);
+    const v = Math.max(1.2, Math.min(1, Math.max(...seg)) * (h / 2 - 2));
+    g.globalAlpha = head === null || x / w * total <= head ? 0.95 : 0.45; g.beginPath(); g.roundRect(x, h / 2 - v, 2.4, v * 2, 1.2); g.fill();
   }
   g.globalAlpha = 1;
   if (head !== null) g.fillRect(head / total * w, 0, 1.5, h);
 }
 function shDraw() {
   const box = $('#shWaves'), c = fvCue();
-  const on = !!c && ed.id === null && (sh.asking || !!sh.rec || !!sh.auto || !!shMine());
+  const on = !!c && ed.id === null;
   box.hidden = !on;
   if (!on || !shActive()) return;
   const s = shScale(), css = getComputedStyle(document.body), v = (n) => css.getPropertyValue(n).trim(), secs = (ms) => (ms / 1000).toFixed(1) + ' s';
@@ -292,7 +296,7 @@ function shDraw() {
   shLane($('#shWaveO'), s.o && s.o.peaks, s.bucket / s.rate, 0, s.total, v('--muted'), playing ? (player.currentTime * 1000 - start) / s.rate : null);
   shLane($('#shWaveM'), sh.live ? sh.live.map(x => x * 3) : s.m && s.m.peaks, PEAK_MS, s.lead, s.total, v(sh.live ? '--danger' : '--accent'), sh.mine.paused ? null : sh.mine.currentTime * 1000 + s.lead);
   $('#shMsO').textContent = s.o && s.o.speech ? secs((s.o.speech[1] - s.o.speech[0]) * s.bucket / s.rate) : '';
-  $('#shMsM').textContent = sh.live ? '' : s.m && s.m.ms ? secs(s.m.said) : '';
+  $('#shMsM').textContent = sh.live ? secs(sh.live.length * PEAK_MS) : s.m && s.m.ms ? secs(s.m.said) : '';
   if ((playing || !sh.mine.paused) && !sh.raf) sh.raf = requestAnimationFrame(() => { sh.raf = 0; shDraw(); });
 }
 $('#shWaveO').onclick = (e) => {
@@ -320,7 +324,7 @@ const shWhisper = () => ({ python: $('#trPython').value || '', device: $('#trDev
 async function shModels() {             // loads the model in the background and fills the list
   try {
     const d = await api('/api/speech/warm', shWhisper()), s = $('#shModel');
-    if (s.options.length !== d.models.length) s.innerHTML = d.models.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('');
+    if ([...s.options].map(o => o.value).join() !== d.models.join()) s.innerHTML = d.models.map(m => `<option value="${esc(m)}">${esc(trModelName(m))}</option>`).join('');
     s.value = d.model;
     return true;
   } catch (e) { toast(e.message, 'warn'); $('#shCheck').checked = false; keep($('#shCheck')); fvSync(); return false; }
@@ -361,9 +365,10 @@ function shCheckTake(take, c) {
     try {
       const unclear = await shUnclear(c);
       const d = await api('/api/speech/check', { ...shWhisper(), pcm: await shPcm(take.blob), start: c.start, digits: /\d/.test(want) });
-      check.words = shDiff(d.text, want).map(x => (x.w && x.t !== 'good' && unclear.has(shNorm(x.w)) ? { ...x, t: 'unclear' } : x));
+      check.by = d.model; check.words = shDiff(d.text, want).map(x => (x.w && x.t !== 'good' && unclear.has(shNorm(x.w)) ? { ...x, t: 'unclear' } : x));
     } catch (e) { check.error = e.message; }
     check.wait = null; fvSync();
+    if (shMine() === take) $('#focusView').scrollTop = 1e5;                  // in a low window the words are further down
   })();
 }
 // The words of the subtitle in order, each with what was heard for it: [{t, w, h}]
@@ -407,9 +412,8 @@ function shDiff(heard, want) {
 }
 function shShowWords() {
   const box = $('#shWords'), m = shMine(), k = m && m.check;
-  box.hidden = $('#shWordsLab').hidden = !k || !!sh.rec;
+  box.hidden = !k || !!sh.rec || ed.id !== null || !!$('#shStep').textContent.trim();      // both have the same place
   if (box.hidden) return;
-  $('#shScore').textContent = '';
   if (k.wait) { box.innerHTML = '<small class="sh-note"><span class="spin"></span> Checking your words…</small>'; return; }
   if (k.error) { box.innerHTML = `<small class="sh-note">Not checked: ${esc(k.error)}</small>`; return; }
   const n = (t) => k.words.filter(x => x.t === t).length, good = n('good'), all = good + n('close') + n('wrong');
@@ -417,9 +421,9 @@ function shShowWords() {
   const word = (x) => `<span class="sh-w ${x.t}" title="${says[x.t]}${x.h && x.t !== 'good' ? '. Heard: ' + esc(x.h) : x.t === 'wrong' ? ': not heard' : ''}">`
     + `<b>${x.w ? esc(x.w) : '+'}</b>${x.t === 'good' ? '' : `<small>${x.h ? esc(x.h) : '–'}</small>`}</span>`;
   const notes = [];
-  if (n('unclear')) notes.push('Grey is not judged: Whisper misses it in the original too.');
-  if (all && good === all && !n('extra')) notes.unshift('All words right');
-  $('#shScore').textContent = all ? `${good} of ${all}` : '';
+  if (n('unclear')) notes.push('Grey is not judged: the model misses it in the original too.');
+  if (k.by) notes.push('Heard by ' + esc(trModelName(k.by)));
+  if (all) notes.unshift(good === all && !n('extra') ? 'All words right' : `${good} of ${all} words right`);
   box.innerHTML = `<div class="sh-want" dir="auto">${k.words.map(word).join('')}</div>${notes.length ? `<small class="sh-note">${notes.join(' · ')}</small>` : ''}`;
 }
 $('#shCheck').addEventListener('change', async () => {
@@ -436,19 +440,19 @@ $('#shModel').addEventListener('change', () => {
 // ---- buttons, called by fvSync
 function shSync() {
   const have = !!shMine(), rec = !!sh.rec, auto = sh.auto, m = shMine();
-  $('#shRec').classList.toggle('rec', rec);
+  $('#shRec').classList.toggle('rec', rec); shIcon($('#shRec'), rec ? 'stop' : 'mic'); if (!rec) $('#shRec').style.setProperty('--lv', 0);
   if (!rec) $('#shRecTxt').textContent = sh.asking ? 'Wait…' : have ? 'Record again' : 'Record';
   $('#shRec').disabled = sh.asking;
   $('#shMine').disabled = !have || rec;
   $('#shCmp').disabled = !have || rec || !state.audioOk;
-  $('#shMine').classList.toggle('on', !sh.mine.paused && !sh.cmp);
+  shIcon($('#shMine'), sh.mine.paused ? 'play' : 'pause');
   $('#shCmp').classList.toggle('on', sh.cmp);
   $('#shAuto').classList.toggle('on', !!auto);
   $('#shAutoTxt').textContent = auto ? 'Stop' : 'Hands-free';
   $('#shAuto').disabled = !state.audioOk;
   $('#shPauseBox').hidden = !$('#shRepeat').checked;
   $('#focusView').classList.toggle('blind', $('#shBlind').checked);
-  const n = +$('#shTimes').value, step = sh.asking ? 'Wait: the microphone is starting' : rec ? 'Your turn: speak now' : !auto ? '' : !sh.mine.paused ? 'Your voice' : !player.paused ? 'Listen' : m && m.check && m.check.wait ? 'Checking your words' : '\u00a0';
+  const n = +$('#shTimes').value, step = sh.asking ? 'Wait: the microphone is starting' : rec ? 'Your turn: speak now' : !auto ? (have || !state.audioOk ? '' : 'Listen, then press the microphone and say it the same way.') : !sh.mine.paused ? 'Your voice' : !player.paused ? 'Listen' : m && m.check && m.check.wait ? 'Checking your words' : '\u00a0';
   $('#shStep').textContent = step + (auto && step.trim() && n > 1 ? ` · ${auto.round} of ${n}` : '');
   $('#shStep').classList.toggle('rec', rec);
   $('#shModelBox').hidden = !$('#shCheck').checked;

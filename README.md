@@ -60,7 +60,7 @@ Sub Studio is a free, open-source language learning app for listening and pronun
 - **Sessions:** files, ticks, edits and settings in one file. Close the app and continue tomorrow.
 - **Norwegian dictionary:** click any word for its meaning, forms and recorded pronunciation (see [Optional tools](#optional-tools)).
 - **[Sentence Lab](https://github.com/mjbahonar/sentence-lab) export:** send sentences, translations and clips to my app for spaced practice.
-- Light and dark colours, two designs, and proper right-to-left text for Persian, Arabic and Hebrew.
+- Light and dark colours, three designs (Modern, a macOS look with a soft wallpaper, and Classic), and proper right-to-left text for Persian, Arabic and Hebrew.
 
 ## Quick start
 
@@ -90,11 +90,14 @@ Everything else works without these. **Settings → Programs and models** shows 
 |---|---|---|
 | [ffmpeg](https://ffmpeg.org/) | Cutting audio, decks and drills from your files | Settings (Windows); on Mac and Linux with `brew` or `apt` |
 | [faster-whisper](https://github.com/SYSTRAN/faster-whisper) | Transcribing, offline translation | Settings, or the Transcribe tab |
+| [TinyASR](https://github.com/dkaraush/tinyasr) | A small second engine for transcribing and checking words | Settings: Speech model, *tinyasr* |
 | [yt-dlp](https://github.com/yt-dlp/yt-dlp) | Downloading from a link | Settings, or the Transcribe tab |
 | [Vazirmatn](https://github.com/rastikerdar/vazirmatn) | Nicer Persian text on the cards | Settings |
 | Lexin dictionary files | Norwegian dictionary | From my [Anki Card Generator](https://github.com/mjbahonar/Anki-Card-Generator); choose the folder in Settings |
 
 Models download once and then work offline: Whisper *small* is about 480 MB, the NLLB translation model about 620 MB. The Transcribe tab has a Download button for each Whisper model (*nb-whisper-medium*, 3 GB, is made for Norwegian) and a default model for each language, and *Models folder* lets Sub Studio share its models with [Sentence Lab](https://github.com/mjbahonar/sentence-lab). An NVIDIA card makes Whisper faster but is not required.
+
+*TinyASR*, by Telegram, is a 114 MB model for Norwegian, English and Persian that needs no Whisper. It hears clear speech well, but a strong foreign accent less than Whisper, so it is only used when you choose it (or when there is no other model).
 
 ## File formats
 

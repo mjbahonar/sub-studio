@@ -26,30 +26,41 @@ const trTxtToggle = () => $('#trTxtBox').classList.toggle('hidden', !$('#trSaveT
 $('#trSaveTxt').addEventListener('change', trTxtToggle); trTxtToggle();
 trUpdateSource();
 
-// ---- the default Whisper model of each language: {language code: model}, '' = every other language
+// ---- the default speech model of each language: {language code: model}, '' = every other language
 const trLangCode = () => { const l = $('#trLang').value.trim().toLowerCase(); return { nb: 'no', nn: 'no', norsk: 'no', norwegian: 'no' }[l] || l; };
 function trDefaults() {
   try { const d = JSON.parse(trStore.get('trDefaults', '')); if (d && typeof d === 'object') return d; } catch (e) {}
   return { '': trStore.get('trModel', '') };      // before: one model for everything
 }
+// false = this model cannot be used for the language (TinyASR has three)
+const trKnows = (m, lang) => !lang || !tr.status?.knows[m] || tr.status.knows[m].includes(lang);
 // the model for a language; '' = not known yet, the server chooses
 function trDefault(lang) {
-  const d = trDefaults(), auto = tr.status?.auto || {}, known = m => m && (!tr.status || tr.status.models.some(x => x.name === m)) ? m : '';
+  const d = trDefaults(), auto = tr.status?.auto || {}, known = m => m && (!tr.status || tr.status.cached.includes(m) && trKnows(m, lang)) ? m : '';      // one that is not here cannot be used
   return known(d[lang]) || (lang && auto[lang]) || known(d['']) || auto[''] || '';
 }
-function trDrawDefaults() {
+// "tiny" (Whisper) and "tinyasr" (Telegram) are two different models: always shown with their full name
+const trModelName = m => m === 'tinyasr' ? 'TinyASR' : m.startsWith('nb-whisper-') ? 'NB-Whisper ' + m.slice(11) : 'Whisper ' + m;
+const trLangName = l => l === '' ? 'Other languages' : [...$$('#trLangs option')].find(o => o.value === l)?.textContent || l;
+const trDefLangs = () => [...new Set(['no', 'en', 'fa', ...trRecent().map(x => x.lang), ...Object.keys(trDefaults()), trLangCode(), ''].filter(x => x !== undefined && x !== null))];
+// in the Transcribe tab and in Settings
+function trDrawDefaults() { ['trDefaults', 'suDefaults'].forEach(id => { if ($('#' + id)) trDrawDefaultsIn($('#' + id)); }); }
+function trDrawDefaultsIn(box) {
   const st = tr.status; if (!st) return;
-  const saved = trDefaults(), box = $('#trDefaults'), name = l => l === '' ? 'Other languages' : [...$$('#trLangs option')].find(o => o.value === l)?.textContent || l;
+  const saved = trDefaults(), name = trLangName;
   box.innerHTML = '';
-  for (const l of new Set(['', 'no', ...trRecent().map(x => x.lang), ...Object.keys(saved), trLangCode()].filter(x => x !== undefined && x !== null))) {
+  for (const l of trDefLangs()) {
     const row = document.createElement('div'), s = document.createElement('select'), b = document.createElement('label'); row.className = 'defrow';
-    b.textContent = name(l); b.htmlFor = s.id = 'trDef_' + (l || 'other');
+    b.textContent = name(l); b.htmlFor = s.id = box.id + '_' + (l || 'other');
     const auto = l && st.auto[l] || (l ? '' : st.auto['']);
-    s.add(new Option(auto ? 'Automatic: ' + auto : 'As other languages', ''));
-    st.models.forEach(m => s.add(new Option((st.cached.includes(m.name) ? '✓ ' : '') + m.name, m.name)));
+    s.add(new Option(auto ? 'Automatic: ' + trModelName(auto) : 'As other languages', ''));
+    st.models.filter(m => m.ok && trKnows(m.name, l) && (l || !st.knows[m.name]) && (l === 'no' || !m.name.startsWith('nb-whisper-') || m.name === saved[l])).forEach(m => s.add(new Option(trModelName(m.name), m.name)));      // only those that are here
     s.value = saved[l] || ''; if (s.selectedIndex < 0) s.value = '';
-    s.onchange = () => { trStore.set('trDefaults', JSON.stringify({ ...trDefaults(), [l]: s.value })); $('#trModel').value = trDefault(trLangCode()); trModelRow(); toast('Saved.', 'ok'); };
+    s.onchange = () => { trStore.set('trDefaults', JSON.stringify({ ...trDefaults(), [l]: s.value })); delete shPicked[l]; if (fvOpenNow() && $('#shCheck').checked) shModels(); $('#trModel').value = trDefault(trLangCode()); trModelRow(); trDrawDefaults(); if (typeof suModels === 'function') suModels(); $('#' + s.id)?.focus(); toast('Saved.', 'ok'); };
     row.append(b, s); box.append(row);
+    if (saved[l] && !st.cached.includes(saved[l])) {
+      const w = document.createElement('div'); w.className = 'defwarn'; w.textContent = `${trModelName(saved[l])} was chosen, but it is not on this computer. ${trModelName(trDefault(l) || 'small')} is used.`; box.append(w);
+    }
   }
 }
 $('#trLang').addEventListener('change', () => { if (!tr.status) return; $('#trModel').value = trDefault(trLangCode()); trModelRow(); trDrawDefaults(); });
@@ -63,7 +74,7 @@ async function trLoadStatus(fresh) {
   ms.innerHTML = '';
   st.models.forEach(m => {
     const o = document.createElement('option');
-    o.value = m.name; o.textContent = `${st.cached.includes(m.name) ? '✓ ' : ''}${m.name}  ·  ${m.size}  ·  ${m.note}`;
+    o.value = m.name; o.textContent = `${st.cached.includes(m.name) ? '✓ ' : ''}${trModelName(m.name)}  ·  ${m.size}  ·  ${m.note}`;
     ms.appendChild(o);
   });
   ms.value = st.models.some(m => m.name === wantModel) ? wantModel : 'small';
@@ -106,7 +117,10 @@ $('#trPython').addEventListener('change', trUpdateEnv);
 $('#trRefresh').onclick = () => trLoadStatus(true);
 $('#trInstallWhisper').onclick = () => trInstall('whisper');
 // a model that is not on this computer yet: Start downloads it on first use, this button does it now
-function trModelRow() { if (tr.status) $('#trModelRow').hidden = tr.status.cached.includes($('#trModel').value); }
+function trModelRow() {
+  const m = tr.status?.models.find(x => x.name === $('#trModel').value); if (!m) return;
+  $('#trModelRow').hidden = m.ok; $('#trModelAt').textContent = (m.ok ? 'On this computer: ' : `${m.size}, will be downloaded to: `) + m.path;
+}
 $('#trModel').addEventListener('change', trModelRow);
 $('#trGetModel').onclick = async () => {
   if (trBusy()) return;
@@ -192,7 +206,7 @@ function trRender(j) {
     speed = `${fmtSec(j.pos)} / ${fmtSec(j.duration)} · ${rate.toFixed(1)}× realtime${j.finished ? '' : ' · ~' + fmtSec(left) + ' left'}`;
   }
   $('#trSpeed').textContent = speed;
-  $('#trInfo').textContent = j.language ? 'Language: ' + j.language : '';
+  $('#trInfo').textContent = [j.language && 'Language: ' + j.language, j.model && 'Model: ' + trModelName(j.model)].filter(Boolean).join(' · ');
   $('#trErrors').innerHTML = '';
   j.errors.slice(0, 10).forEach(m => { const li = document.createElement('li'); li.textContent = m; $('#trErrors').appendChild(li); });
   $('#trLog').textContent = (j.log || []).join('\n');

@@ -10,9 +10,10 @@
 'use strict';
 const sess = { path: '', loading: false, timer: null, savedAt: '', changed: false, saving: false, srtNew: false, gen: 0, busy: Promise.resolve() };
 const SESS_TABS = ['#tab-cut', '#tab-vocab', '#tab-anki'];
+const SESS_NOT = /^(sh[A-Z]|fvAuto$)/;                     // how you practise (Auto-stop, speed, …) is yours, not the session's: opening one must not change it
 const sessStore = { get: ssGet, set: ssPut };    // store.js
 const sessFields = () => SESS_TABS.flatMap(t => $$(t + ' [data-persist], ' + t + ' #ntName'))
-  .filter(el => el.id && el.id !== 'sessAuto');
+  .filter(el => el.id && el.id !== 'sessAuto' && !SESS_NOT.test(el.id));
 
 function sessData(override) {
   const fields = {};
@@ -175,7 +176,7 @@ function sessDetach() {
 // ---- open
 function sessSetField(id, v) {
   const el = document.getElementById(id);
-  if (!el || v === undefined || v === null) return;
+  if (!el || v === undefined || v === null || SESS_NOT.test(id)) return;
   if (el.type === 'checkbox') el.checked = !!v; else el.value = v;
   if (el.hasAttribute('data-persist')) keep(el);
 }

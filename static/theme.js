@@ -1,12 +1,12 @@
-// Appearance: design (modern | classic) and colours (auto | light | dark).
+// Appearance: design (modern | mac | classic) and colours (auto | light | dark).
 // Loaded in <head> so the right look is there before the first paint; the controls are wired after the page is parsed.
-// <html data-ui="modern|classic" data-theme="light|dark">. modern.css only applies in the modern design.
+// <html data-ui="modern|mac|classic" data-theme="light|dark">. modern.css applies in modern and mac, mac.css only in mac.
 'use strict';
 (() => {
   const root = document.documentElement, system = window.matchMedia('(prefers-color-scheme: dark)');
   const get = (k, allowed) => { try { const v = localStorage.getItem('ss:' + k); return allowed.includes(v) ? v : allowed[0]; } catch (e) { return allowed[0]; } };
   const put = ssPut;
-  const UI = ['modern', 'classic'], COLORS = ['auto', 'light', 'dark'];
+  const UI = ['modern', 'mac', 'classic'], COLORS = ['auto', 'light', 'dark'];
   let ui = get('ui', UI), colors = get('colors', COLORS);
   // The server's copy wins: localStorage belongs to one port, and the app may start on another one.
   const [sUi, sColors] = String(window.LOOK || '').split(',');
@@ -14,7 +14,7 @@
   if (UI.includes(sUi) && COLORS.includes(sColors)) { ui = sUi; colors = sColors; put('ui', ui); put('colors', colors); }
   else { try { if (localStorage.getItem('ss:ui') || localStorage.getItem('ss:colors')) store(); } catch (e) {} }     // chosen before the server kept it
 
-  // ---- sections of the side panel fold in the modern design (remembered per section)
+  // ---- sections of the side panel fold in the modern and mac designs (remembered per section)
   const FOLDED = ['cut/Session', 'cut/Clips', 'cut/File names', 'cut/Sentence Lab', 'cut/Listening drill', 'anki/Fixed text'];
   let folds = {};
   try { folds = JSON.parse(localStorage.getItem('ss:folds')) || {}; } catch (e) {}
@@ -25,12 +25,12 @@
     heads().forEach(h => {
       const folded = isFolded(h);
       h.parentElement.classList.toggle('folded', folded);      // only modern.css reacts to it
-      if (ui === 'modern') { h.tabIndex = 0; h.setAttribute('role', 'button'); h.setAttribute('aria-expanded', String(!folded)); }
+      if (ui !== 'classic') { h.tabIndex = 0; h.setAttribute('role', 'button'); h.setAttribute('aria-expanded', String(!folded)); }
       else ['tabindex', 'role', 'aria-expanded'].forEach(a => h.removeAttribute(a));
     });
   }
   function toggleFold(h) {
-    if (ui !== 'modern') return;
+    if (ui === 'classic') return;
     folds[foldKey(h)] = !isFolded(h);
     put('folds', JSON.stringify(folds));
     drawFolds();
@@ -41,8 +41,8 @@
     root.classList.add('theming');                     // no colour transitions while switching
     root.dataset.ui = ui;
     root.dataset.theme = dark ? 'dark' : 'light';
-    const sheet = document.getElementById('modernCss');
-    if (sheet) sheet.media = ui === 'modern' ? 'all' : 'not all';
+    const sheet = (id, on) => { document.getElementById(id).media = on ? 'all' : 'not all'; };
+    sheet('modernCss', ui !== 'classic'); sheet('macCss', ui === 'mac');
     setTimeout(() => root.classList.remove('theming'), 60);
     if (document.readyState === 'loading') return;
     const seg = (id, v) => document.querySelectorAll(`#${id} button`).forEach(b => {

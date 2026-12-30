@@ -14,6 +14,7 @@ page** from those clips. Workflow: Transcribe → Cut Audio → Anki Deck.
   - **yt-dlp** — downloads from links. The newest of `python -m yt_dlp` and `yt-dlp` on `PATH` is used.
   - **faster-whisper** — imported only inside `whisper_worker.py`, which runs under a Python the
     user picks (may differ from the app's Python). Free, MIT, runs offline after the model download.
+  - **TinyASR** — the model `tinyasr`, run by the package `wasmtime` inside `tiny_worker.py` with the app's own Python.
   Every feature that does not need a tool must keep working without it, and the UI must say how to
   get a missing tool (the Transcribe tab has Install buttons that run `pip install`).
 - **No build step** for the frontend: plain HTML/CSS/vanilla JS in `static/`, no framework, no bundler.
@@ -69,10 +70,11 @@ Without opening a browser (for previews/tests):
 | `static/ui.js` | Loaded last. Start screen of Cut Audio (`renderStart()`, while `state.cues` is empty; `body.nocues` / `nofiles` hide the toolbar / session bar), path fields scrolled to the file name (`pathTail`), page title, shortcuts dialog (`#keysBox`, key `?` — add new shortcuts there and in README). `sessRender()` and `emptyList()` call `uiSync()`. |
 | `docs/` | `social-preview.png` (the picture for shared links, 2:1, no text in any particular language being learned; set by hand in the GitHub settings) and README screenshots, made with self-written sample text and a computer voice. Never use copyrighted media or personal paths in them. |
 | `static/setup.js` | Settings → Programs and models, Icon, and the first-start window (`#setupBox`, shown once while something in `NEEDED` is missing). `suBusy()` is part of `trBusy()`: one download at a time. |
-| `static/theme.js` | Loaded in `<head>` (no flash). Sets `<html data-ui="modern\|classic" data-theme="light\|dark">` from `window.LOOK` (server copy, `settings.json` `look`, saved with `/api/look`), else `ss:ui` (default modern) and `ss:colors` (auto/light/dark; auto follows the system). `localStorage` is per port and the port changes when 8765 is busy, so anything that must survive a restart belongs on the server. Fires `themechange` on `document` (used by the Anki preview and the waveform). Also folds the side-panel sections in the modern design (`ss:folds`, key = `tab/heading text`). |
+| `static/theme.js` | Loaded in `<head>` (no flash). Sets `<html data-ui="modern\|mac\|classic" data-theme="light\|dark">` from `window.LOOK` (server copy, `settings.json` `look`, saved with `/api/look`), else `ss:ui` (default modern) and `ss:colors` (auto/light/dark; auto follows the system). `localStorage` is per port and the port changes when 8765 is busy, so anything that must survive a restart belongs on the server. Fires `themechange` on `document` (used by the Anki preview and the waveform). Also folds the side-panel sections in the modern design (`ss:folds`, key = `tab/heading text`). |
 | `static/store.js` | First script in `<head>`. `ssGet(name, default)` / `ssPut(name, text)` = `localStorage` `ss:<name>` **plus** the server's copy (`settings.json` `remember`, `/api/remember`, handed back as `window.STORE`), because `localStorage` is per port. Always use them, never `localStorage` directly. A fresh start takes the server's values, a reload keeps this tab's. `SS_LOCAL` = names that stay in the browser. |
 | `static/style.css` | Base styles = the **Classic** design. CSS variables; dark values under `html[data-theme="dark"]` (never `prefers-color-scheme`). |
 | `static/modern.css` | The **Modern** design: overrides on top of `style.css`, same DOM. `theme.js` sets its `media` to `not all` in Classic, so its rules need no prefix. Its variables also include `--panel`, `--ok`, `--pop`. |
+| `static/mac.css` | The **macOS** design: only a look, on top of `modern.css` (both are on in it). Places and sizes are Modern's: change them there. In the style of the Dictionary app's macOS theme: wallpaper gradients on `<html>`, glass side bar (`--side`), the work area as a window (`--win`, `--win-shadow`; the three buttons are a `::before` strip, decoration only), dialogs with a working red close button. Text colours are chosen to be readable (≥ 4.5) on the glass over the wallpaper. Also `--fill` (blue gradient, white text), `--tint`, `--btn`, `--thumb`, `--edge`, `--ring`. |
 | `GUIDE.fa.md` | Simple user guide in Persian — update it when user-facing features change. |
 | `static/favicon.svg`, `static/icon.ico`, `static/logo.png` | The logo: sound bars over a subtitle line cut in two (green `#2f6b56`, cream `#f4f7f5`, amber `#f0c27b`). The SVG is also the header logo; the `.ico` (16–256 px) is used by `make_shortcut.bat` and `/favicon.ico`. Change all three together. |
 | `make_shortcut.bat` | Creates `Sub Studio.lnk` with the icon on the desktop, in the Start menu and in the app folder (git-ignored); with an argument only in that folder. The target is `cmd.exe /d /c .\run.bat`, because Windows does not pin a shortcut to a `.bat` to the taskbar. Made with `Shell.Application`; `WScript.Shell` fails in folders with non-Latin names. |
@@ -106,7 +108,7 @@ Without opening a browser (for previews/tests):
 | `/api/session/save` | `{path (*.json), data}` → `{path}`. `/api/session/load` `{path}` → `{path, data}` (`kind: "session"`). |
 | `/api/drill` | Cut params + `repeats` (1–5), `gap` (s; negative = × clip length), `slow`, `order` → `{job}` (`output`, `lrc`, `duration`). |
 | `/api/nt/export` | Cut params + `audio` (bool), `tags` (comma separated), `level` (`""` or 1–10), `file_name?` → `{job}` (`output`, `count`, `audio`). `out_dir` = the card's "Save to" or the Output folder. The UI asks when a bare 1–10 sits in File name with no Level (users mixed them up). |
-| `/api/look` | `{ui: modern\|classic, colors: auto\|light\|dark}` → remembered in `settings.json`. |
+| `/api/look` | `{ui: modern\|mac\|classic, colors: auto\|light\|dark}` → remembered in `settings.json`. |
 | `/api/remember` | `{values: {name: text or null}}` → merged into `settings.json` `remember` (null forgets a name). |
 | `/api/dict/status` | → `{folder, configured, guess, exists, files:[{name, words, persian}], ok}`. |
 | `/api/dict/folder` | `{folder}` (empty = automatic) → status; 400 if no Norwegian dictionary there. |
@@ -126,6 +128,12 @@ The SRT is written next to the media (unique name, never overwrites). A CUDA fai
 The worker decodes audio with ffmpeg (path passed as `ffmpeg`) into a 16 kHz float array; without
 ffmpeg it falls back to faster-whisper's PyAV decoder with `patch_pyav()` (faster-whisper ≤ 1.2.1
 passes `metadata_errors=` that PyAV ≥ 15 rejects). Default model per language: `trDefault(lang)` in `transcribe.js` (saved in `trDefaults`), else `transcribe.default_model(lang)`; `MADE_FOR` = models for one language only.
+TinyASR (`transcribe.TINY`, files in `<models_folder>/tinyasr/`, else `models/tinyasr/` here) is in the same lists as the Whisper models but has its own worker, `tiny_worker.py`, with the same
+messages: `serve`, a whole file (needs ffmpeg), and `get` (pinned addresses and checksums). `KNOWS` = its languages (no / en / fa); an empty language is recognised with tinylid. It is the automatic
+model only when there is no other, because it hears an accent badly. `Tiny.short()` puts a fixed Norwegian lead-in (`tiny_no.pcm.gz`, two synthetic sentences, 3 s) before a short Norwegian recording and drops its words: without it an accent comes out as English. Never use the expected sentence for that. In a test with foreign voices the right words went from about 6 % to 33 %. In Norwegian it may write no English: `only_norwegian()` makes the pieces of `tiny_no.json` (English, Dutch, Swedish...) impossible in the engine's memory (the downloaded file stays as it is), and `without_english()` listens again without a word that is in the list `words` there, and leaves it out in the end. Never add a word to that list that a Norwegian sentence needs. `model_places()` gives every model with its folder; Settings lists them with the languages they are used for.
+Whisper `tiny` and `tinyasr` are different models: the interface shows `trModelName()`, and only downloaded models can be a default.
+The One by one view is kept low (about 450 px): the list below must show several lines, its height must not jump (`.sh-msg` has a fixed place for step and words), and `fvShowRow()` keeps the current one in its middle.
+Practice switches (`sh…`) are not part of a session (`SESS_NOT`): an old session must not turn Auto-stop off. The class `Tiny` is the same in Sentence Lab: change both. The PyPI package `tinyasr` is not made by Telegram: do not use it.
 Whisper models: `transcribe.model_path(name)` gives
 `<models_folder>/<name>` when it holds a `model.bin` (setting, else `models/` of a Sentence Lab folder next to this app, so both
 share one copy), otherwise the name, which Hugging Face caches in `~/.cache/huggingface/hub` (`HF_HOME` / `HF_HUB_CACHE` respected).
@@ -224,7 +232,7 @@ Set `anki.DECKS_FILE` to a temp path in tests so you don't touch the user's `dec
 
 - Keep modules small and single-purpose; no globals except `STATE`, `TOKEN`, `JOBS`.
 - Raise `ApiError` for user-facing validation errors (HTTP 400 with `{error}`).
-- Style changes: check both designs (Modern, Classic) in light and dark; use the CSS variables, no fixed colours.
+- Style changes: check all three designs (Modern, macOS, Classic) in light and dark; use the CSS variables, no fixed colours.
 - Python must parse on 3.8: no backslash or same-type quotes inside f-string `{}`.
 - Keyboard shortcuts with letters use `e.code` (`KeyE`), not `e.key`: the user types with a Persian layout too.
 - New UI settings: add `data-persist` + a unique `id` so they survive reloads.
