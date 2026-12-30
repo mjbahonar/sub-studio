@@ -109,9 +109,20 @@ _YTDLP = {}
 def ytdlp_version(cmd) -> str:
     """"" = not there or not working. Asks a new process: this one does not see packages installed since it started."""
     try:
+        seen = None
+        if len(cmd) == 1:                        # yt-dlp.exe unpacks itself for seconds: asked again only when the file is another one
+            info = os.stat(cmd[0])
+            seen = [cmd[0], info.st_size, int(info.st_mtime)]
+            old = settings.get("ytdlp_seen") or {}
+            if old.get("file") == seen:
+                return old.get("version", "")
         code, out = _run(cmd + ["--version"], 30)
         v = out.strip().splitlines()[-1].strip() if code == 0 and out.strip() else ""
-        return v if re.match(r"\d{4}\.\d", v) else ""
+        if not re.match(r"\d{4}\.\d", v):
+            return ""
+        if seen:
+            settings.put("ytdlp_seen", {"file": seen, "version": v})
+        return v
     except (OSError, subprocess.SubprocessError):
         return ""
 
@@ -131,7 +142,8 @@ def _ytdlp_choice(fresh=False):
         key = tuple(int(x) for x in re.findall(r"\d+", v))
         if best is None or key > tuple(int(x) for x in re.findall(r"\d+", best_v)):
             best, best_v = cmd, v
-    _YTDLP.update(cmd=best, version=best_v)
+    if best:                                     # nothing found: look again next time, it may only have been too slow
+        _YTDLP.update(cmd=best, version=best_v)
     return best, best_v
 
 
