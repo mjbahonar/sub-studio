@@ -519,6 +519,9 @@ def pip_install(job_id, job, what, py) -> None:
     if not pkg:
         raise RuntimeError("Unknown package.")
     target = py if what == "whisper" else sys.executable
+    if what != "ytdlp":
+        import speech                            # (it imports this module)
+        speech.release()                         # Windows cannot replace files that the loaded model has open
     job["stage"] = f"Installing {pkg}..."
     code = _stream(job_id, job, [target, "-m", "pip", "install", "--upgrade", pkg],
                    lambda l: _log(job, l), dict(os.environ, PYTHONIOENCODING="utf-8"))

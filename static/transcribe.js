@@ -157,6 +157,7 @@ async function trSaveText(srt) {
 
 // ---- start / cancel / progress
 $('#trStart').onclick = async () => {
+  if (trBusy()) return;
   const body = {
     source: $('#trSource').value, url: $('#trUrl').value.trim(), out_dir: $('#trOutDir').value.trim(),
     file: $('#trFile').value.trim(), video: $('#trVideo').checked, site_subs: $('#trSiteSubs').checked,

@@ -47,6 +47,12 @@ def _stop():
         p.kill()
 
 
+def release() -> None:
+    """End the worker now, after the check it is busy with; the next check starts it again."""
+    with _LOCK:
+        _stop()
+
+
 def _idle():
     if _LOCK.acquire(blocking=False):           # busy: the timer is set again after the work
         try:

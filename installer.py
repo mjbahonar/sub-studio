@@ -55,7 +55,7 @@ def status(fresh=False) -> dict:
     st = transcribe.status(fresh)
     ff = audio_tools.find_ffmpeg()
     py = next((p for p in st["pythons"] if p["whisper"]), None)
-    cmd = transcribe._ytdlp_cmd()
+    cmd = transcribe._ytdlp_cmd() if st["ytdlp"] else None
     fonts = anki.find_fonts()
     get = settings.load().get
 

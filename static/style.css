@@ -472,7 +472,7 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; text-align: cent
 #focusView:not(.editing) .fv-text2:not([hidden]) { padding-bottom: 0; font-size: 16.5px; line-height: 1.4; }
 @media (min-width: 901px) { .focusview { flex: 0 1 auto; overflow-y: auto; } #list { min-height: 170px; } }
 @media (min-width: 901px) and (max-height: 820px) {      /* a low window: the view scrolls, the record button stays */
-  #focusView { padding-bottom: 0; } #list { min-height: 112px; } .sh-msg { min-height: 58px; }
+  #focusView { padding-bottom: 0; } #focusView .fv-text { max-width: 60ch; } #list { min-height: 112px; } .sh-msg { min-height: 58px; }
   .focusview:not(.editing) .sh-ctl { position: sticky; bottom: 0; z-index: 1; max-width: none; padding: 0 max(0px, 50% - 380px) 6px; background: var(--panel); } }
 .focusview > :is(.sh-set, .sh-rows, .sh-msg, .sh-ctl) { justify-self: center; width: 100%; max-width: 760px; }
 .fv-head .fv-sel { margin: 0; font-size: 13px; }
